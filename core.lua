@@ -33,8 +33,8 @@ return function(ctx)
     -- ====================== PLAYER REFS ======================
     local player    = Players.LocalPlayer
     local playerGui = player:WaitForChild("PlayerGui")
-    local character = player.Character or player.CharacterAdded:Wait()
-    local humanoid  = character:WaitForChild("Humanoid")
+    local character = player.Character
+    local humanoid  = character and character:FindFirstChildOfClass("Humanoid") or nil
 
     ctx.player    = player
     ctx.playerGui = playerGui
