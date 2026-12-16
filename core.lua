@@ -1,6 +1,6 @@
 -- ======================================================================
--- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS v2]
--- Foundation module: services, player refs, Colors, game Data, States.
+-- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS v2.2]
+-- Lean, zero-redundancy foundation: only features NOT built into the game.
 -- ======================================================================
 
 return function(ctx)
@@ -81,56 +81,49 @@ return function(ctx)
 
     -- ====================== HUB & GAME METADATA ======================
     ctx.GAME_NAME  = "Anime Pixel Legends"
-    ctx.HubVersion = "v2.1.0"
+    ctx.HubVersion = "v2.2.0"
 
-    -- ====================== NAVIGATION DEFINITION (DATA-DRIVEN) ======================
+    -- ====================== NAVIGATION DEFINITION (4 CLEAN TABS) ======================
     ctx.PAGES_CONFIG = {
-        { name = "Story",    icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
-        { name = "Modes",    icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
-        { name = "Farm",     icon = "rbxassetid://132085929213539", unicode = "\226\151\143", section = "MAIN" },
-        { name = "Utility",  icon = "rbxassetid://84735219386165",  unicode = "\226\152\134", section = "MISC" },
+        { name = "Combat",   icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
+        { name = "Story",    icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
+        { name = "AFK Farm", icon = "rbxassetid://132085929213539", unicode = "\226\151\143", section = "MAIN" },
         { name = "Settings", icon = "rbxassetid://70852659887126",  unicode = "\226\154\153", section = "MISC" },
     }
 
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
-        {"combat", "Story"}, {"special", "Story"}, {"gear", "Story"}, {"target", "Story"}, {"focus", "Story"},
-        {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"}, {"revive", "Story"},
-        {"boss", "Modes"}, {"world", "Modes"}, {"rush", "Modes"}, {"elem", "Modes"}, {"raid", "Modes"},
-        {"arena", "Modes"}, {"pvp", "Modes"}, {"dungeon", "Modes"}, {"dodge", "Modes"},
-        {"summon", "Farm"}, {"roll", "Farm"}, {"banner", "Farm"}, {"claim", "Farm"}, {"daily", "Farm"},
-        {"tavern", "Farm"}, {"bag", "Farm"}, {"egg", "Farm"}, {"pet", "Farm"}, {"ramen", "Farm"},
-        {"speed", "Utility"}, {"salvage", "Utility"}, {"guild", "Utility"}, {"afk", "Utility"}, {"resync", "Utility"},
-        {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"},
+        {"target", "Combat"}, {"focus", "Combat"}, {"revive", "Combat"}, {"retry", "Combat"},
+        {"dungeon", "Combat"}, {"dodge", "Combat"}, {"arena", "Combat"}, {"pvp", "Combat"},
+        {"boss", "Combat"}, {"world", "Combat"}, {"rush", "Combat"}, {"elem", "Combat"},
+        {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"}, {"speedrun", "Story"},
+        {"tavern", "AFK Farm"}, {"claim", "AFK Farm"}, {"daily", "AFK Farm"}, {"free", "AFK Farm"},
+        {"bag", "AFK Farm"}, {"egg", "AFK Farm"}, {"pet", "AFK Farm"}, {"ramen", "AFK Farm"}, {"guild", "AFK Farm"},
+        {"afk", "Settings"}, {"resync", "Settings"}, {"ultralow", "Settings"}, {"settings", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
-        "autoSpecial", "autoGearAbility", "autoFocusTarget", "autoInstantRetry",
+        "autoFocusTarget", "autoInstantRetry", "autoDungeonDodge",
+        "autoWorldBoss", "autoBossRush", "autoElemRush", "autoArena",
         "autoStory",
-        "autoWorldBoss", "autoBossRush", "autoElemRush", "autoRaid",
-        "autoArena", "autoDungeonDodge",
-        "autoRoll", "autoClaim", "autoTavern", "autoOpenBags", "autoHatchEggs",
-        "autoSalvageGear", "antiAfk",
+        "autoClaim", "autoFreeRoll", "autoTavern", "autoOpenBags", "autoHatchEggs",
+        "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
-        autoSpecial      = "Auto Special",
-        autoGearAbility  = "Auto Gear Ability",
         autoFocusTarget  = "Smart Focus Target",
         autoInstantRetry = "Auto Retry/Revive",
-        autoStory        = "Auto Story",
+        autoDungeonDodge = "Dungeon Perfect Dodge",
         autoWorldBoss    = "Auto World Boss",
         autoBossRush     = "Auto Boss Rush",
         autoElemRush     = "Auto Elem Rush",
-        autoRaid         = "Auto Raid",
         autoArena        = "Auto Arena PvP",
-        autoDungeonDodge = "Dungeon Auto Dodge",
-        autoRoll         = "Auto Summon",
-        autoClaim        = "Auto Claim",
+        autoStory        = "Fast Smart Story",
+        autoClaim        = "Auto Claim & Guild",
+        autoFreeRoll     = "Auto Daily Free Roll",
         autoTavern       = "Auto Tavern",
         autoOpenBags     = "Auto Open Bags",
         autoHatchEggs    = "Auto Hatch Eggs",
-        autoSalvageGear  = "Auto Salvage Gear",
         antiAfk          = "Anti AFK",
     }
 
@@ -207,38 +200,6 @@ return function(ctx)
         ["Statue of God"] = "er_statue",
     }
 
-    Data.BANNERS = {
-        "Standard (Featured)",
-        "The Golden Age",
-        "Clover Rivals",
-        "Tempest Flames",
-        "Thorns and Magic",
-        "The Great Tomb",
-        "Origin Flame",
-    }
-    Data.BANNER_ID = {
-        ["Standard (Featured)"] = nil,
-        ["The Golden Age"]      = "goldenage",
-        ["Clover Rivals"]       = "cloverrivals",
-        ["Tempest Flames"]      = "tempest",
-        ["Thorns and Magic"]    = "magus",
-        ["The Great Tomb"]      = "greattomb",
-        ["Origin Flame"]        = "adolla",
-    }
-
-    Data.ROLL_AMOUNTS = { "1", "10", "50" }
-
-    Data.SALVAGE_TIERS = {
-        "Common Only (1)",
-        "Rare & Below (1-2)",
-        "Epic & Below (1-3)",
-    }
-    Data.SALVAGE_MAX_RARITY = {
-        ["Common Only (1)"]    = 1,
-        ["Rare & Below (1-2)"] = 2,
-        ["Epic & Below (1-3)"] = 3,
-    }
-
     ctx.Data = Data
 
     -- ====================== REMOTE REFERENCES ======================
@@ -248,53 +209,42 @@ return function(ctx)
 
     -- ====================== STATES ======================
     ctx.States = {
-        -- Combat
-        autoSpecial      = false,
-        autoGearAbility  = false,
+        -- Combat Advantage (not built into game)
         autoFocusTarget  = false,
         targetPriority   = "Lowest HP",
+        targetDelay      = 0.25,
         autoInstantRetry = false,
         retryMode        = "Instant Retry (Free)",
-        combatDelay      = 0.2,
+        autoDungeonDodge = false,
 
-        -- Smart Story
-        storyMode        = "Auto Push Next Unclear",
-        selectedDiff     = "Normal",
-        selectedStageOpt = "",
-        autoStory        = false,
-        storyDelay       = 1.5,
-
-        -- Modes & Bosses
+        -- Scheduled / Smart Modes
         autoWorldBoss    = false,
         selectedBossRush = "One-Tailed Sand Tanuki",
         autoBossRush     = false,
         selectedElemRush = "Puck",
         autoElemRush     = false,
-        autoRaid         = false,
         autoArena        = false,
-        autoDungeonDodge = false,
         bossDelay        = 2.0,
 
-        -- Progression (Summon, Claim, Tavern, Bags, Eggs, Ramen)
-        selectedBanner     = "Standard (Featured)",
-        selectedRollAmount = "10",
-        autoSkipOnRoll     = true,
-        autoRoll           = false,
-        rollDelay          = 1.2,
-        autoClaim          = false,
-        claimDelay         = 20,
-        autoTavern         = false,
-        autoOpenBags       = false,
-        autoHatchEggs      = false,
-        selectedMealOpt    = "",
-        cookAmount         = 1,
+        -- Fast Smart Story
+        storyMode        = "Auto Push Next Unclear",
+        selectedDiff     = "Normal",
+        selectedStageOpt = "",
+        autoStory        = false,
+        storyDelay       = 1.2,
 
-        -- Utility & Salvage
-        salvageTier      = "Common Only (1)",
-        autoSalvageGear  = false,
-        antiAfk          = true,
+        -- AFK Passive Farm
+        autoClaim        = false,
+        autoFreeRoll     = false,
+        claimDelay       = 20,
+        autoTavern       = false,
+        autoOpenBags     = false,
+        autoHatchEggs    = false,
+        selectedMealOpt  = "",
+        cookAmount       = 1,
 
         -- Settings
+        antiAfk           = true,
         minimizeToTray    = false,
         showNotifications = true,
     }
