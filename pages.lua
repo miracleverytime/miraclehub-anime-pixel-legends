@@ -1,6 +1,7 @@
 -- ======================================================================
--- Miracle Hub — pages.lua  [ANIME PIXEL LEGENDS v3.0]
--- Lean, zero-redundancy, endgame-ready UI across 4 clean tabs.
+-- Miracle Hub — pages.lua  [ANIME PIXEL LEGENDS v3.0.1]
+-- Balanced 2-column desktop masonry layout (odd=Left, even=Right)
+-- and clean single-column mobile flow across all 4 tabs.
 -- ======================================================================
 
 return function(ctx)
@@ -40,16 +41,14 @@ return function(ctx)
         end)
     end
 
-    -- ====================== PAGE 1: COMBAT, DUNGEON, ARENA & BOSSES ======================
+    -- ====================== PAGE 1: COMBAT (4 BALANCED SECTIONS: 2 LEFT / 2 RIGHT) ======================
     ctx.registerPage("Combat", function()
-        -- Section 1: Combat Advantages (Not built into game)
-        local _, combatContent = CreateSectionCard(" Combat Advantages", 1, Colors.Success)
+        -- #1 LEFT: Smart Combat
+        local _, combatContent = CreateSectionCard(" Smart Combat", 1, Colors.Success)
         CreateInfoText(combatContent, "Only What In-Game Auto Lacks",
-            "- Smart Focus Target: fokus serang musuh prioritas (HP terendah / Energy tertinggi / Boss).\n" ..
-            "- Auto Retry/Revive: langsung lanjut saat kalah tanpa tunggu timer.\n" ..
-            "- Full Auto Dungeon: 100% Perfect Crit (Ult/Skill/Atk) + 100% Perfect Dodge + Auto Boon/Chest.",
+            "- Smart Focus Target: fokus serang musuh prioritas.\n" ..
+            "- Auto Retry/Revive: langsung lanjut saat kalah tanpa tunggu timer.",
             Colors.Success)
-
         BindToggle(combatContent, "Smart Focus Target", "autoFocusTarget", function(state)
             if state then
                 Notify("Smart Target", "Focusing: " .. tostring(States.targetPriority), Colors.Electric, 2.5)
@@ -57,7 +56,6 @@ return function(ctx)
         end)
         CreateDropdown(combatContent, "Target Priority", Data.TARGET_PRIORITIES, "targetPriority")
         CreateSlider(combatContent, "Target Check Delay", 0.1, 1.5, "targetDelay", "s")
-
         BindToggle(combatContent, "Auto Retry / Revive on Defeat", "autoInstantRetry", function(state)
             if state then
                 Notify("Auto Retry", "Mode: " .. tostring(States.retryMode), Colors.Success, 2.5)
@@ -65,18 +63,50 @@ return function(ctx)
         end)
         CreateDropdown(combatContent, "Defeat Action", Data.RETRY_MODES, "retryMode")
 
-        CreateSubHeader(combatContent, "The Dungeon (Auto Perfect Crit & Dodge)")
-        BindToggle(combatContent, "Full Auto Dungeon (Crit + Dodge + Boon)", "autoDungeon", function(state)
+        -- #2 RIGHT: World Boss & Guild Boss
+        local _, wbContent = CreateSectionCard(" World & Guild Boss", 2, Colors.Warning)
+        local wbInit = Logic.GetWorldBossStatus()
+        local _, wbLbl       = CreateStatRow(wbContent, "World Boss Status", wbInit.text, wbInit.up and Colors.Success or Colors.Warning)
+        local _, rushCdLbl   = CreateStatRow(wbContent, "Boss Rush Cooldown", "Checking...", Colors.Electric)
+        local _, elemStatLbl = CreateStatRow(wbContent, "Elem Rush Today", "Checking...", Colors.Frozen)
+
+        BindToggle(wbContent, "Auto World Boss (Standby Priority)", "autoWorldBoss", function(state)
             if state then
-                Notify("Auto Dungeon ON", "Auto Ult/Skill/Atk Perfect Crit + Perfect Dodge + Auto Boon!", Colors.Success, 3.5)
+                local st = Logic.GetWorldBossStatus()
+                if st.up then
+                    Notify("World Boss ON", "World Boss ACTIVE! Joining automatically...", Colors.Success, 3.5)
+                else
+                    Notify("World Boss Standby", st.text .. " — will auto-join when it opens.", Colors.Warning, 4.5)
+                end
             end
         end)
-        CreateActionButton(combatContent, "Enter Solo Dungeon", function()
+        BindToggle(wbContent, "Auto Guild Boss (Daily Tries)", "autoGuildBoss", function(state, revert)
+            if state then
+                if not Logic.IsInGuild() then
+                    if revert then revert() end
+                    Notify("Guild Boss Blocked", "Join a Guild first!", Colors.Warning, 4)
+                    return
+                end
+                Notify("Guild Boss ON", "Fighting Guild Boss until daily tries finish.", Colors.Success, 3)
+            end
+        end)
+        CreateSlider(wbContent, "Mode Loop Delay", 1, 10, "bossDelay", "s")
+
+        -- #3 LEFT: Dungeon & Arena PvP
+        local _, pvpContent = CreateSectionCard(" Dungeon & Arena PvP", 3, Colors.Rainbow)
+        CreateInfoText(pvpContent, "Dungeon & Arena Automation",
+            "- Full Auto Dungeon: 100% Perfect Crit (Ult/Skill/Atk) + 100% Perfect Dodge + Auto Boon.\n" ..
+            "- Auto Arena: otomatis lawan power terendah sampai kuota harian habis.",
+            Colors.Rainbow)
+        BindToggle(pvpContent, "Full Auto Dungeon (Crit + Dodge)", "autoDungeon", function(state)
+            if state then
+                Notify("Auto Dungeon ON", "Auto Perfect Crit + Perfect Dodge + Auto Boon!", Colors.Success, 3.5)
+            end
+        end)
+        CreateActionButton(pvpContent, "Enter Solo Dungeon", function()
             Logic.StartSoloDungeon()
         end, Colors.Accent)
-
-        -- Section 2: Auto Arena PvP
-        local _, pvpContent = CreateSectionCard(" Auto Arena PvP", 2, Colors.Rainbow)
+        CreateSubHeader(pvpContent, "Arena PvP")
         BindToggle(pvpContent, "Auto Arena (Weakest Opponent)", "autoArena", function(state, revert)
             if state then
                 if not Logic.HasPvpTeam() then
@@ -91,37 +121,11 @@ return function(ctx)
             Logic.FightWeakestArena()
         end, Colors.Rainbow)
 
-        -- Section 3: Scheduled Bosses (World Boss, Guild Boss, Boss Rush, Elem Rush)
-        local _, bossContent = CreateSectionCard(" Scheduled Bosses", 3, Colors.Warning)
-        local wbInit = Logic.GetWorldBossStatus()
-        local _, wbLbl       = CreateStatRow(bossContent, "World Boss Status", wbInit.text, wbInit.up and Colors.Success or Colors.Warning)
-        local _, rushCdLbl   = CreateStatRow(bossContent, "Boss Rush Cooldown", "Checking...", Colors.Electric)
-        local _, elemStatLbl = CreateStatRow(bossContent, "Elem Rush Today", "Checking...", Colors.Frozen)
-
-        BindToggle(bossContent, "Auto World Boss (Standby Priority)", "autoWorldBoss", function(state)
-            if state then
-                local st = Logic.GetWorldBossStatus()
-                if st.up then
-                    Notify("World Boss ON", "World Boss ACTIVE! Joining automatically...", Colors.Success, 3.5)
-                else
-                    Notify("World Boss Standby", st.text .. " — will auto-join when it opens.", Colors.Warning, 4.5)
-                end
-            end
-        end)
-        BindToggle(bossContent, "Auto Guild Boss (Daily Tries)", "autoGuildBoss", function(state, revert)
-            if state then
-                if not Logic.IsInGuild() then
-                    if revert then revert() end
-                    Notify("Guild Boss Blocked", "Join a Guild first!", Colors.Warning, 4)
-                    return
-                end
-                Notify("Guild Boss ON", "Fighting Guild Boss until daily tries finish.", Colors.Success, 3)
-            end
-        end)
-
-        CreateSubHeader(bossContent, "Boss Rush (Auto Restart After Cooldown)")
-        CreateDropdown(bossContent, "Boss Rush Target", Data.BOSS_RUSH, "selectedBossRush")
-        BindToggle(bossContent, "Auto Boss Rush", "autoBossRush", function(state)
+        -- #4 RIGHT: Boss Rush & Elemental Rush
+        local _, rushContent = CreateSectionCard(" Boss & Elemental Rush", 4, Colors.Electric)
+        CreateSubHeader(rushContent, "Boss Rush")
+        CreateDropdown(rushContent, "Boss Rush Target", Data.BOSS_RUSH, "selectedBossRush")
+        BindToggle(rushContent, "Auto Boss Rush (After CD)", "autoBossRush", function(state)
             if state then
                 local rest = Logic.GetBossRushCooldown()
                 if rest > 0 then
@@ -131,10 +135,9 @@ return function(ctx)
                 end
             end
         end)
-
-        CreateSubHeader(bossContent, "Elemental Rush (Daily 3/3)")
-        CreateDropdown(bossContent, "Elemental Boss", Data.ELEM_RUSH, "selectedElemRush")
-        BindToggle(bossContent, "Auto Elemental Rush", "autoElemRush", function(state, revert)
+        CreateSubHeader(rushContent, "Elemental Rush")
+        CreateDropdown(rushContent, "Elemental Boss", Data.ELEM_RUSH, "selectedElemRush")
+        BindToggle(rushContent, "Auto Elemental Rush (3/3)", "autoElemRush", function(state, revert)
             if state then
                 local winsLeft = Logic.GetElemRushStatus()
                 if winsLeft <= 0 then
@@ -145,7 +148,6 @@ return function(ctx)
                 end
             end
         end)
-        CreateSlider(bossContent, "Mode Loop Delay", 1, 10, "bossDelay", "s")
 
         SpawnLiveUpdater(wbLbl, 1.5, function()
             local wb = Logic.GetWorldBossStatus()
@@ -162,22 +164,15 @@ return function(ctx)
         end)
     end)
 
-    -- ====================== PAGE 2: FAST SMART STORY ======================
+    -- ====================== PAGE 2: STORY (2 BALANCED SECTIONS: 1 LEFT / 1 RIGHT) ======================
     ctx.registerPage("Story", function()
+        -- #1 LEFT: Story Controls
         local _, storyContent = CreateSectionCard(" Fast Smart Story", 1, Colors.Gold)
 
-        local _, modeLbl   = CreateStatRow(storyContent, "Current Mode", Logic.GetCurrentModeLabel(), Colors.Electric)
-        local _, progLbl   = CreateStatRow(storyContent, "Story Progress", Logic.GetStoryProgressSummary(), Colors.Gold)
-        local _, targetLbl = CreateStatRow(storyContent, "Next Target", Logic.GetTargetStoryInfoText(), Colors.Success)
-
-        CreateInfoText(storyContent, "Why Better Than In-Game Auto Story",
-            "- Tanpa delay 5 detik antar stage, otomatis resume setelah World Boss / Guild Boss / Arena selesai.\n" ..
-            "- Auto Push Next Unclear: lanjut 1-1 -> 13-5 & validasi unlock otomatis.\n" ..
-            "- Farm Highest Unlocked Boss: otomatis ulang boss (X-5) tertinggi yang terbuka.",
-            Colors.Gold)
+        local modeLbl, progLbl, targetLbl
 
         CreateDropdown(storyContent, "Story Mode", Data.STORY_MODES, "storyMode", function()
-            pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end)
+            if targetLbl then pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end) end
         end)
 
         CreateDynamicDropdown(storyContent, "Difficulty", function()
@@ -186,8 +181,8 @@ return function(ctx)
             local opts = Logic.GetStageOptions()
             if opts and opts[1] then States.selectedStageOpt = opts[1] end
             pcall(function()
-                progLbl.Text = Logic.GetStoryProgressSummary()
-                targetLbl.Text = Logic.GetTargetStoryInfoText()
+                if progLbl then progLbl.Text = Logic.GetStoryProgressSummary() end
+                if targetLbl then targetLbl.Text = Logic.GetTargetStoryInfoText() end
             end)
             if tostring(val):find("[LOCKED]", 1, true) then
                 local _, err = Logic.ResolveTargetStoryStage()
@@ -200,10 +195,10 @@ return function(ctx)
             if initOpts and initOpts[1] then States.selectedStageOpt = initOpts[1] end
         end
 
-        CreateDynamicDropdown(storyContent, "Stage (for Selected mode)", function()
+        CreateDynamicDropdown(storyContent, "Stage (Selected Mode)", function()
             return Logic.GetStageOptions()
         end, "selectedStageOpt", function(val)
-            pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end)
+            if targetLbl then pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end) end
             if tostring(val):sub(1, 8) == "[LOCKED]" then
                 Notify("Stage Locked", "Stage belum terbuka! Pakai 'Auto Push Next Unclear' untuk membukanya otomatis.", Colors.Warning, 4.5)
             end
@@ -229,6 +224,18 @@ return function(ctx)
             Logic.StartStoryResolved(false)
         end, Colors.Success)
 
+        -- #2 RIGHT: Live Story Status & Guide
+        local _, infoContent = CreateSectionCard(" Story Status & Guide", 2, Colors.Electric)
+        _, modeLbl   = CreateStatRow(infoContent, "Current Mode", Logic.GetCurrentModeLabel(), Colors.Electric)
+        _, progLbl   = CreateStatRow(infoContent, "Story Progress", Logic.GetStoryProgressSummary(), Colors.Gold)
+        _, targetLbl = CreateStatRow(infoContent, "Next Target", Logic.GetTargetStoryInfoText(), Colors.Success)
+
+        CreateInfoText(infoContent, "Why Better Than In-Game Auto",
+            "- Tanpa delay 5 detik antar stage & otomatis resume setelah World Boss / Guild Boss / Arena selesai.\n" ..
+            "- Auto Push Next Unclear: lanjut 1-1 -> 13-5 & validasi unlock otomatis.\n" ..
+            "- Farm Highest Unlocked Boss: otomatis ulang boss (X-5) tertinggi yang terbuka.",
+            Colors.Gold)
+
         SpawnLiveUpdater(modeLbl, 1.5, function()
             modeLbl.Text = Logic.GetCurrentModeLabel()
             progLbl.Text = Logic.GetStoryProgressSummary()
@@ -238,9 +245,9 @@ return function(ctx)
         end)
     end)
 
-    -- ====================== PAGE 3: AFK FARM & SMART OPTIMIZER ======================
+    -- ====================== PAGE 3: AFK FARM (4 BALANCED SECTIONS: 2 LEFT / 2 RIGHT) ======================
     ctx.registerPage("AFK Farm", function()
-        -- Section 1: Live Overview
+        -- #1 LEFT: Live Overview
         local _, statContent = CreateSectionCard(" Live Overview", 1, Colors.Accent)
         local _, lvLbl   = CreateStatRow(statContent, "Level / Best Wave", "Loading...", Colors.Accent)
         local _, resLbl  = CreateStatRow(statContent, "Gems / Ore", "Loading...", Colors.Gold)
@@ -248,12 +255,12 @@ return function(ctx)
         local _, tavLbl  = CreateStatRow(statContent, "Tavern Status", Logic.GetTavernSummary(), Colors.Electric)
         local _, bagsLbl = CreateStatRow(statContent, "Bags & Pet Eggs", "Checking...", Colors.Warning)
 
-        -- Section 2: Smart Optimizer (Team, Gear, Pet, Fuse)
-        local _, eqContent = CreateSectionCard(" Smart Optimizer (Team, Gear & Pet)", 2, Colors.Electric)
-        CreateInfoText(eqContent, "Endgame-Ready Auto Optimizer (Lv 1 - Lv 200+)",
+        -- #2 RIGHT: Smart Optimizer (Team, Gear, Pet, Fuse)
+        local _, eqContent = CreateSectionCard(" Smart Optimizer", 2, Colors.Electric)
+        CreateInfoText(eqContent, "Endgame Optimizer (Lv 1 - Lv 200+)",
             "- Prioritas Carry otomatis: Secret > Mythic > Legendary, Evo, Stars & Level.\n" ..
-            "- Sadar pasif unit (Dodge/SPD/Energy/Boss), Equip.Power, Grade, & Divine/Secret Ability.\n" ..
-            "- Auto Fuse Pet aman: tidak pernah memakan pet Shiny, Grade S/X, atau pet berbintang.",
+            "- Sadar pasif unit, Equip.Power, Grade, & Divine/Secret Ability.\n" ..
+            "- Auto Fuse Pet aman: melindungi Shiny, Grade S/X, & pet berbintang.",
             Colors.Electric)
         CreateDropdown(eqContent, "Build Profile", Data.EQUIP_PROFILES, "equipProfile", function(val)
             Notify("Smart Optimizer", "Profile set to: " .. tostring(val), Colors.Electric, 2.5)
@@ -267,8 +274,7 @@ return function(ctx)
         BindToggle(eqContent, "Auto Fuse Duplicate Pets (Safe)", "autoFusePets", function(state)
             if state then task.spawn(function() Logic.SmartFuseDuplicatePets(true) end) end
         end)
-
-        CreateSubHeader(eqContent, "One-Click Optimize")
+        CreateSubHeader(eqContent, "Quick Optimize")
         CreateActionButton(eqContent, "Auto Build Best Team + Equip Gear", function()
             Logic.SmartBuildBestTeam(true)
         end, Colors.Rainbow)
@@ -280,23 +286,21 @@ return function(ctx)
             Logic.SmartEquipBestPet(true)
         end, Colors.Electric)
 
-        -- Section 3: Passive AFK Automation & Token Shop
-        local _, afkContent = CreateSectionCard(" Passive AFK & Token Shop", 3, Colors.Success)
-        BindToggle(afkContent, "Auto Claim All (Rewards / Guild / Free Roll)", "autoClaim")
-        BindToggle(afkContent, "Auto Tavern (Collect & Resend Idle)", "autoTavern")
+        -- #3 LEFT: Passive AFK & Token Shop
+        local _, afkContent = CreateSectionCard(" Passive AFK & Shop", 3, Colors.Success)
+        BindToggle(afkContent, "Auto Claim All (Rewards/Guild/Free)", "autoClaim")
+        BindToggle(afkContent, "Auto Tavern (Collect & Resend)", "autoTavern")
         BindToggle(afkContent, "Auto Open World Boss / Guild Bags", "autoOpenBags")
         BindToggle(afkContent, "Auto Hatch Pet & Beast Eggs", "autoHatchEggs")
         CreateSlider(afkContent, "Claim Interval", 10, 60, "claimDelay", "s")
-
-        CreateSubHeader(afkContent, "Auto Token Shop Buyer")
+        CreateSubHeader(afkContent, "Token Shop")
         CreateMultiSelect(afkContent, "Auto Buy Items", Data.TOKEN_SHOP_OPTIONS, "tokenShopItems")
-        BindToggle(afkContent, "Auto Buy Selected Token Shop Items", "autoTokenShop")
-
+        BindToggle(afkContent, "Auto Buy Selected Shop Items", "autoTokenShop")
         CreateActionButton(afkContent, "Run All AFK Tasks Now", function()
             Logic.RunAllAfkTasks()
         end, Colors.Gold)
 
-        -- Section 4: Smart Ramen Kitchen
+        -- #4 RIGHT: Smart Ramen Kitchen
         local _, ramenContent = CreateSectionCard(" Smart Ramen Kitchen", 4, Colors.Warning)
         if States.selectedMealOpt == "" then
             local mOpts = Logic.GetMealOptions()
@@ -331,18 +335,26 @@ return function(ctx)
         end)
     end)
 
-    -- ====================== PAGE 4: SETTINGS & SYSTEM ======================
+    -- ====================== PAGE 4: SETTINGS (2 BALANCED SECTIONS: 1 LEFT / 1 RIGHT) ======================
     ctx.registerPage("Settings", function()
-        local _, sysContent = CreateSectionCard(" System & Protection", 1, Colors.Accent)
+        -- #1 LEFT: General & Protection
+        local _, sysContent = CreateSectionCard(" General & Protection", 1, Colors.Accent)
         BindToggle(sysContent, "Anti-AFK (Prevent 20m Kick)", "antiAfk")
         BindToggle(sysContent, "Show Notifications", "showNotifications")
         BindToggle(sysContent, "Minimize to Tray (close button)", "minimizeToTray")
-        CreateActionButton(sysContent, "Resync With Server", function()
+
+        -- #2 RIGHT: Performance & Utilities
+        local _, perfContent = CreateSectionCard(" Performance & Utilities", 2, Colors.Warning)
+        CreateInfoText(perfContent, "AFK Protection Info",
+            "- Anti-AFK mencegah kick idle 20 menit & rejoin paksa 18 menit agar hub tetap aktif.\n" ..
+            "- Ultra Low Graphics bersifat satu arah (relog untuk normal kembali).",
+            Colors.TextSecondary)
+        CreateActionButton(perfContent, "Resync With Server", function()
             Logic.Resync()
         end, Colors.Electric)
 
         if ctx.UltraLow then
-            CreateActionButton(sysContent, "Enable Ultra Low Graphics", function()
+            CreateActionButton(perfContent, "Enable Ultra Low Graphics", function()
                 ctx.UltraLow.Apply()
             end, Colors.Warning)
         end
