@@ -77,6 +77,7 @@ return function(ctx)
     local DuelMod      = SafeRequire(SharedFolder, "Duel")
     local GuildMod     = SafeRequire(SharedFolder, "Guild")
     local TokenShopMod = SafeRequire(SharedFolder, "TokenShop")
+    local ElementsMod  = SafeRequire(SharedFolder, "Elements")
 
     -- Registry of toggle setVisual callbacks so logic can cleanly sync UI when auto-stopping
     ctx._toggleVisuals = ctx._toggleVisuals or {}
@@ -198,6 +199,27 @@ return function(ctx)
             task.wait(0.4)
             if _G._MiracleHubSession ~= SESSION or not States.autoDungeon then return end
             SafeInvoke("Dungeon", "boon", bestIdx)
+        end)
+    end
+
+    -- Auto-Draft listener for Solo/Party Dungeon (`DungeonParty` RemoteEvent)
+    local dungeonPartyRemote = GetRemote("DungeonParty")
+    if dungeonPartyRemote and dungeonPartyRemote:IsA("RemoteEvent") then
+        local dpConn
+        dpConn = dungeonPartyRemote.OnClientEvent:Connect(function(payload)
+            if _G._MiracleHubSession ~= SESSION then
+                if dpConn then dpConn:Disconnect() end
+                return
+            end
+            if not States.autoDungeon or type(payload) ~= "table" then return end
+            local party = payload.party or payload
+            if type(party) == "table" and (party.phase == "draft" or type(party.draft) == "table" or type(party.options) == "table") then
+                task.spawn(function()
+                    task.wait(0.45)
+                    if _G._MiracleHubSession ~= SESSION or not States.autoDungeon then return end
+                    SafeInvoke("Dungeon", "pick", 1)
+                end)
+            end
         end)
     end
 
@@ -671,24 +693,45 @@ return function(ctx)
         return false, "failed"
     end
 
-    function Logic.GetElemRushStatus()
+    function Logic.GetElemRushStatus(bossNameOverride)
         local d = Logic.GetPlayerData()
+        local bossKey = Data.ELEM_RUSH_ID[bossNameOverride or States.selectedElemRush] or "er_puck"
         local winsLeft = 0
-        if d and ElemRushM and ElemRushM.WinsLeft then
-            local ok, w = pcall(ElemRushM.WinsLeft, d, ServerNow())
-            if ok then winsLeft = tonumber(w) or 0 end
+        local teamOk = false
+        local keys = 0
+        if d then
+            if ElemRushM and ElemRushM.WinsLeft then
+                local ok, w = pcall(ElemRushM.WinsLeft, d, bossKey, d.day)
+                if ok then winsLeft = tonumber(w) or 0 end
+            end
+            if PetsMod and PetsMod.Eggs then
+                local okK, k = pcall(PetsMod.Eggs, d, "ekey")
+                if okK then keys = tonumber(k) or 0 end
+            else
+                keys = tonumber(d.elemKeys) or 0
+            end
+            if ElemRushM and ElemRushM.TeamOk and ElemRushM.TeamOf and ElementsMod then
+                local okT, resT = pcall(function()
+                    return ElemRushM.TeamOk(d, bossKey, ElementsMod, ElemRushM.TeamOf(d, bossKey))
+                end)
+                if okT then teamOk = (resT == true) end
+            else
+                teamOk = true
+            end
         end
-        local keys = d and tonumber(d.elemKeys) or 0
-        return winsLeft, keys
+        return winsLeft, keys, teamOk, bossKey
     end
 
     function Logic.StartElemRush()
-        local winsLeft = Logic.GetElemRushStatus()
-        if winsLeft <= 0 then
-            Notify("Elemental Rush", "Daily limit reached (0/3 wins left today).", Colors.Warning, 4)
+        local winsLeft, keys, teamOk, bossId = Logic.GetElemRushStatus()
+        if winsLeft <= 0 and keys <= 0 then
+            Notify("Elemental Rush", "Daily limit reached (0/3 wins left) & 0 Elemental Keys.", Colors.Warning, 4)
             return false, "limit"
         end
-        local bossId = Data.ELEM_RUSH_ID[States.selectedElemRush] or "er_puck"
+        if not teamOk then
+            Notify("Elemental Rush", "Set a valid elemental team for " .. tostring(States.selectedElemRush) .. " in game first!", Colors.Warning, 4.5)
+            return false, "bad_team"
+        end
         local ok, res = SafeInvoke("Elem", "start", bossId)
         if ok and type(res) == "table" then
             if res.ok then
@@ -699,7 +742,7 @@ return function(ctx)
                 return true
             elseif res.msg then
                 Notify("Elemental Rush", tostring(res.msg), Colors.Warning, 4)
-                return false, res.msg
+                return false, tostring(res.msg)
             end
         end
         return false, "failed"
@@ -761,10 +804,14 @@ return function(ctx)
         local ok, res = SafeInvoke("Dungeon", "solo", nil)
         if ok and type(res) == "table" then
             if res.ok then
-                Logic.BattleState.mode = "dungeon"
-                Logic.BattleState.state = "fight"
-                Logic.BattleState.lastStateAt = os.clock()
-                Notify("Dungeon", "Entered Solo Dungeon!", Colors.Success, 3)
+                Notify("Dungeon", "Started Solo Dungeon! Auto-Drafting...", Colors.Success, 3)
+                if States.autoDungeon then
+                    task.delay(0.5, function()
+                        if _G._MiracleHubSession == SESSION and States.autoDungeon then
+                            SafeInvoke("Dungeon", "pick", 1)
+                        end
+                    end)
+                end
                 return true
             elseif res.msg then
                 Notify("Dungeon", tostring(res.msg), Colors.Warning, 4)
@@ -1217,7 +1264,8 @@ return function(ctx)
         local amt = math.min(maxC, math.max(1, math.floor(tonumber(States.cookAmount) or 1)))
         local ok, res = SafeInvoke("Ramen", "cook", targetMeal.id, amt)
         if ok and type(res) == "table" and res.ok then
-            Notify("Ramen", "Cooked " .. amt .. "x " .. targetMeal.name .. " (" .. tostring(targetMeal.text or "") .. ")", Colors.Success, 3.5)
+            SafeInvoke("Ramen", "eat", targetMeal.id, true)
+            Notify("Ramen", "Cooked & ate " .. amt .. "x " .. targetMeal.name .. " (" .. tostring(targetMeal.text or "") .. ")", Colors.Success, 3.5)
             return true
         else
             Notify("Ramen", tostring(res and res.msg or "Could not cook meal."), Colors.Warning, 3.5)
@@ -1235,7 +1283,8 @@ return function(ctx)
                 local amt = math.min(maxC, math.max(1, math.floor(tonumber(States.cookAmount) or 1)))
                 local ok, res = SafeInvoke("Ramen", "cook", m.id, amt)
                 if ok and type(res) == "table" and res.ok then
-                    Notify("Ramen", "Cooked best available: " .. amt .. "x " .. m.name .. " (" .. tostring(m.text or "") .. ")", Colors.Success, 3.5)
+                    SafeInvoke("Ramen", "eat", m.id, true)
+                    Notify("Ramen", "Cooked & ate best: " .. amt .. "x " .. m.name .. " (" .. tostring(m.text or "") .. ")", Colors.Success, 3.5)
                     return true
                 end
             end
@@ -1824,9 +1873,11 @@ return function(ctx)
                         task.wait(1.5)
                     end
                 elseif States.autoElemRush then
-                    local winsLeft = Logic.GetElemRushStatus()
-                    if winsLeft <= 0 then
-                        AutoStopState("autoElemRush", "Elemental Rush Done", "Daily limit reached (0/3 wins left today).", Colors.Success)
+                    local winsLeft, keys, teamOk = Logic.GetElemRushStatus()
+                    if winsLeft <= 0 and keys <= 0 then
+                        AutoStopState("autoElemRush", "Elemental Rush Done", "Daily limit reached (0/3) & 0 Keys.", Colors.Success)
+                    elseif not teamOk then
+                        AutoStopState("autoElemRush", "Elemental Rush Blocked", "Set a valid elemental team for " .. tostring(States.selectedElemRush) .. " first!", Colors.Warning)
                     elseif Logic.CanEnterMode("elemrush") then
                         local ok, reason = Logic.StartElemRush()
                         if not ok and reason ~= "failed" then

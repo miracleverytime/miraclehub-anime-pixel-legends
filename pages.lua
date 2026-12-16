@@ -141,12 +141,15 @@ return function(ctx)
         CreateDropdown(rushContent, "Elemental Boss", Data.ELEM_RUSH, "selectedElemRush")
         BindToggle(rushContent, "Auto Elemental Rush (3/3)", "autoElemRush", function(state, revert)
             if state then
-                local winsLeft = Logic.GetElemRushStatus()
-                if winsLeft <= 0 then
+                local winsLeft, keys, teamOk = Logic.GetElemRushStatus()
+                if not teamOk then
                     if revert then revert() end
-                    Notify("Elemental Rush", "Daily limit reached (0/3 wins left today).", Colors.Warning, 4)
+                    Notify("Elem Rush Blocked", "Set a valid elemental team for " .. tostring(States.selectedElemRush) .. " in game first!", Colors.Warning, 4.5)
+                elseif winsLeft <= 0 and keys <= 0 then
+                    if revert then revert() end
+                    Notify("Elemental Rush", "Daily limit reached (0/3 wins) & 0 Keys.", Colors.Warning, 4)
                 else
-                    Notify("Elemental Rush ON", "Target: " .. tostring(States.selectedElemRush) .. " (" .. winsLeft .. "/3 left)", Colors.Success, 3)
+                    Notify("Elemental Rush ON", "Target: " .. tostring(States.selectedElemRush) .. " (" .. winsLeft .. "/3 + " .. keys .. " Keys)", Colors.Success, 3)
                 end
             end
         end)
@@ -160,9 +163,10 @@ return function(ctx)
             rushCdLbl.Text = rest > 0 and ("Cooldown: " .. Logic.FormatTime(rest)) or "READY!"
             rushCdLbl.TextColor3 = rest > 0 and Colors.Warning or Colors.Success
 
-            local winsLeft, keys = Logic.GetElemRushStatus()
-            elemStatLbl.Text = string.format("%d/3 Wins Left | %d Keys", winsLeft, keys)
-            elemStatLbl.TextColor3 = winsLeft > 0 and Colors.Frozen or Colors.Warning
+            local winsLeft, keys, teamOk = Logic.GetElemRushStatus()
+            local teamTag = teamOk and "Team OK" or "No Team"
+            elemStatLbl.Text = string.format("%d/3 | %d Key | %s", winsLeft, keys, teamTag)
+            elemStatLbl.TextColor3 = (teamOk and (winsLeft > 0 or keys > 0)) and Colors.Frozen or Colors.Warning
         end)
     end)
 
@@ -312,10 +316,10 @@ return function(ctx)
             return Logic.GetMealOptions()
         end, "selectedMealOpt")
         CreateSlider(ramenContent, "Cook Amount", 1, 10, "cookAmount")
-        CreateActionButton(ramenContent, "Cook Best Available Meal", function()
+        CreateActionButton(ramenContent, "Cook & Eat Best Meal", function()
             Logic.CookBestAvailableMeal()
         end, Colors.Success)
-        CreateActionButton(ramenContent, "Cook Selected Meal", function()
+        CreateActionButton(ramenContent, "Cook & Eat Selected Meal", function()
             Logic.CookSelectedMeal()
         end, Colors.Warning)
 
