@@ -1,5 +1,5 @@
 -- ======================================================================
--- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS]
+-- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS v2]
 -- Foundation module: services, player refs, Colors, game Data, States.
 -- ======================================================================
 
@@ -30,7 +30,7 @@ return function(ctx)
         _G._MiracleHubIsMobile = ctx.isMobile
     end
 
-    -- ====================== PLAYER REFS ======================
+    -- ====================== PLAYER REFS (NON-BLOCKING FOR 2D UI GAME) ======================
     local player    = Players.LocalPlayer
     local playerGui = player:WaitForChild("PlayerGui")
     local character = player.Character
@@ -81,79 +81,77 @@ return function(ctx)
 
     -- ====================== HUB & GAME METADATA ======================
     ctx.GAME_NAME  = "Anime Pixel Legends"
-    ctx.HubVersion = "v2.0.1"
+    ctx.HubVersion = "v2.1.0"
 
     -- ====================== NAVIGATION DEFINITION (DATA-DRIVEN) ======================
     ctx.PAGES_CONFIG = {
-        { name = "Combat",   icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
-        { name = "Bosses",   icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
-        { name = "Summon",   icon = "rbxassetid://132085929213539", unicode = "\226\151\143", section = "MAIN" },
-        { name = "Misc",     icon = "rbxassetid://84735219386165",  unicode = "\226\152\134", section = "MISC" },
+        { name = "Story",    icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
+        { name = "Modes",    icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
+        { name = "Farm",     icon = "rbxassetid://132085929213539", unicode = "\226\151\143", section = "MAIN" },
+        { name = "Utility",  icon = "rbxassetid://84735219386165",  unicode = "\226\152\134", section = "MISC" },
         { name = "Settings", icon = "rbxassetid://70852659887126",  unicode = "\226\154\153", section = "MISC" },
     }
 
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
-        {"combat", "Combat"}, {"special", "Combat"}, {"gear", "Combat"}, {"story", "Combat"}, {"stage", "Combat"}, {"auto", "Combat"},
-        {"boss", "Bosses"}, {"world", "Bosses"}, {"rush", "Bosses"}, {"elem", "Bosses"}, {"raid", "Bosses"},
-        {"summon", "Summon"}, {"roll", "Summon"}, {"banner", "Summon"}, {"claim", "Summon"}, {"daily", "Summon"}, {"ramen", "Summon"},
-        {"walk", "Misc"}, {"speed", "Misc"}, {"fly", "Misc"}, {"jump", "Misc"}, {"resync", "Misc"},
+        {"combat", "Story"}, {"special", "Story"}, {"gear", "Story"}, {"target", "Story"}, {"focus", "Story"},
+        {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"}, {"revive", "Story"},
+        {"boss", "Modes"}, {"world", "Modes"}, {"rush", "Modes"}, {"elem", "Modes"}, {"raid", "Modes"},
+        {"arena", "Modes"}, {"pvp", "Modes"}, {"dungeon", "Modes"}, {"dodge", "Modes"},
+        {"summon", "Farm"}, {"roll", "Farm"}, {"banner", "Farm"}, {"claim", "Farm"}, {"daily", "Farm"},
+        {"tavern", "Farm"}, {"bag", "Farm"}, {"egg", "Farm"}, {"pet", "Farm"}, {"ramen", "Farm"},
+        {"speed", "Utility"}, {"salvage", "Utility"}, {"guild", "Utility"}, {"afk", "Utility"}, {"resync", "Utility"},
         {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
-        "autoSpecial", "autoGearAbility", "autoStory",
+        "autoSpecial", "autoGearAbility", "autoFocusTarget", "autoInstantRetry",
+        "autoStory",
         "autoWorldBoss", "autoBossRush", "autoElemRush", "autoRaid",
-        "autoRoll", "autoClaim",
-        "fly", "lockWalkSpeed", "lockJumpPower", "infiniteJump",
-        "fullBright", "noFog", "noShadows", "antiAfk",
+        "autoArena", "autoDungeonDodge",
+        "autoRoll", "autoClaim", "autoTavern", "autoOpenBags", "autoHatchEggs",
+        "autoSalvageGear", "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
-        autoSpecial     = "Auto Special",
-        autoGearAbility = "Auto Gear Ability",
-        autoStory       = "Auto Story",
-        autoWorldBoss   = "Auto World Boss",
-        autoBossRush    = "Auto Boss Rush",
-        autoElemRush    = "Auto Elem Rush",
-        autoRaid        = "Auto Raid",
-        autoRoll        = "Auto Summon",
-        autoClaim       = "Auto Claim",
-        fly             = "Fly",
-        lockWalkSpeed   = "Lock Walk Speed",
-        lockJumpPower   = "Lock Jump Power",
-        infiniteJump    = "Infinite Jump",
-        fullBright      = "Full Bright",
-        noFog           = "No Fog",
-        noShadows       = "No Shadows",
-        antiAfk         = "Anti AFK",
+        autoSpecial      = "Auto Special",
+        autoGearAbility  = "Auto Gear Ability",
+        autoFocusTarget  = "Smart Focus Target",
+        autoInstantRetry = "Auto Retry/Revive",
+        autoStory        = "Auto Story",
+        autoWorldBoss    = "Auto World Boss",
+        autoBossRush     = "Auto Boss Rush",
+        autoElemRush     = "Auto Elem Rush",
+        autoRaid         = "Auto Raid",
+        autoArena        = "Auto Arena PvP",
+        autoDungeonDodge = "Dungeon Auto Dodge",
+        autoRoll         = "Auto Summon",
+        autoClaim        = "Auto Claim",
+        autoTavern       = "Auto Tavern",
+        autoOpenBags     = "Auto Open Bags",
+        autoHatchEggs    = "Auto Hatch Eggs",
+        autoSalvageGear  = "Auto Salvage Gear",
+        antiAfk          = "Anti AFK",
     }
 
     -- ====================== GAME DATA (VERIFIED VIA MCP) ======================
     local Data = {}
 
-    Data.CHAPTERS = {
-        "1. Wisteria Shrine",
-        "2. Dungeon Gate",
-        "3. Leaf Village",
-        "4. Devil City",
-        "5. Sol Cathedral",
-        "6. Marine Fortress",
-        "7. Hollow Desert",
-        "8. Death City",
-        "9. Green Planet",
-        "10. Sky Dungeon",
-        "11. Cursed Station",
-        "12. Monster Village",
-        "13. Ant Nest",
+    Data.STORY_MODES = {
+        "Auto Push Next Unclear",
+        "Farm Highest Unlocked Boss",
+        "Farm Selected Stage",
     }
 
-    Data.STAGES = {
-        "Stage 1",
-        "Stage 2",
-        "Stage 3",
-        "Stage 4",
-        "Stage 5 (Boss)",
+    Data.TARGET_PRIORITIES = {
+        "Lowest HP",
+        "Highest Energy",
+        "Boss / Elite First",
+    }
+
+    Data.RETRY_MODES = {
+        "Instant Retry (Free)",
+        "Use Revive Token First",
     }
 
     Data.DIFFICULTIES = {
@@ -230,29 +228,15 @@ return function(ctx)
 
     Data.ROLL_AMOUNTS = { "1", "10", "50" }
 
-    Data.MEALS = {
-        "Onigiri",
-        "Dango",
-        "Taiyaki",
-        "Ramen",
-        "Meat on Bone",
-        "Deluxe Sushi",
-        "Fire Curry",
-        "Celestial Shaved Ice",
-        "Dragon Bun",
-        "Cosmic Parfait",
+    Data.SALVAGE_TIERS = {
+        "Common Only (1)",
+        "Rare & Below (1-2)",
+        "Epic & Below (1-3)",
     }
-    Data.MEAL_ID = {
-        ["Onigiri"]              = "onigiri",
-        ["Dango"]                = "dango",
-        ["Taiyaki"]              = "taiyaki",
-        ["Ramen"]                = "ramen",
-        ["Meat on Bone"]         = "meatbone",
-        ["Deluxe Sushi"]         = "sushi",
-        ["Fire Curry"]           = "firecurry",
-        ["Celestial Shaved Ice"] = "shavedice",
-        ["Dragon Bun"]           = "dragonbun",
-        ["Cosmic Parfait"]       = "parfait",
+    Data.SALVAGE_MAX_RARITY = {
+        ["Common Only (1)"]    = 1,
+        ["Rare & Below (1-2)"] = 2,
+        ["Epic & Below (1-3)"] = 3,
     }
 
     ctx.Data = Data
@@ -267,43 +251,50 @@ return function(ctx)
         -- Combat
         autoSpecial      = false,
         autoGearAbility  = false,
-        combatDelay      = 0.25,
-        -- Story
-        selectedChapter  = "1. Wisteria Shrine",
-        selectedStage    = "Stage 1",
+        autoFocusTarget  = false,
+        targetPriority   = "Lowest HP",
+        autoInstantRetry = false,
+        retryMode        = "Instant Retry (Free)",
+        combatDelay      = 0.2,
+
+        -- Smart Story
+        storyMode        = "Auto Push Next Unclear",
         selectedDiff     = "Normal",
+        selectedStageOpt = "",
         autoStory        = false,
-        storyDelay       = 2.0,
-        -- Bosses
+        storyDelay       = 1.5,
+
+        -- Modes & Bosses
         autoWorldBoss    = false,
         selectedBossRush = "One-Tailed Sand Tanuki",
         autoBossRush     = false,
         selectedElemRush = "Puck",
         autoElemRush     = false,
         autoRaid         = false,
-        bossDelay        = 2.5,
-        -- Summon & Claims
+        autoArena        = false,
+        autoDungeonDodge = false,
+        bossDelay        = 2.0,
+
+        -- Progression (Summon, Claim, Tavern, Bags, Eggs, Ramen)
         selectedBanner     = "Standard (Featured)",
         selectedRollAmount = "10",
+        autoSkipOnRoll     = true,
         autoRoll           = false,
         rollDelay          = 1.2,
         autoClaim          = false,
-        claimDelay         = 15,
-        selectedMeal       = "Onigiri",
+        claimDelay         = 20,
+        autoTavern         = false,
+        autoOpenBags       = false,
+        autoHatchEggs      = false,
+        selectedMealOpt    = "",
         cookAmount         = 1,
-        -- Misc / Generic
-        lockWalkSpeed     = false,
-        walkSpeed         = 31,
-        lockJumpPower     = false,
-        jumpPower         = 50,
-        infiniteJump      = false,
-        fly               = false,
-        flySpeed          = 25,
-        antiAfk           = true,
-        fullBright        = false,
-        brightness        = 5,
-        noFog             = false,
-        noShadows         = false,
+
+        -- Utility & Salvage
+        salvageTier      = "Common Only (1)",
+        autoSalvageGear  = false,
+        antiAfk          = true,
+
+        -- Settings
         minimizeToTray    = false,
         showNotifications = true,
     }
