@@ -60,6 +60,7 @@ return function(ctx)
     local FieldModule      = SafeRequire(ClientFolder, "Field")
     local PlayerDataModule = SafeRequire(ClientFolder, "PlayerData")
     local BannerUIModule   = SafeRequire(ClientFolder, "BannerUI")
+    local StoryUIModule    = SafeRequire(ClientFolder, "StoryUI")
 
     local ServerClock = SafeRequire(SharedFolder, "ServerClock")
     local StoryMod    = SafeRequire(SharedFolder, "Story")
@@ -120,22 +121,24 @@ return function(ctx)
 
     -- ====================== EVENT-DRIVEN BATTLE TRACKER ======================
     Logic.BattleState = {
-        mode          = "infinite",
-        state         = "fight",
-        lastStateAt   = os.clock(),
-        lastClearedAt = 0,
-        lastDodgeKey  = nil,
+        mode         = "infinite",
+        state        = "fight",
+        lastStateAt  = os.clock(),
+        lastEndedAt  = 0,
+        lastDodgeKey = nil,
     }
 
-    local function HasAliveFoes()
-        if not FieldModule or type(FieldModule.views) ~= "table" then return false end
-        for _, v in pairs(FieldModule.views) do
-            if type(v) == "table" and v.side == "foe" and v.alive then
-                return true
-            end
-        end
-        return false
-    end
+    local END_EVENTS = {
+        storyend    = "story",
+        rushend     = "bossrush",
+        erushend    = "elemrush",
+        arenaend    = "arena",
+        arenaresult = "arena",
+        gbossend    = "gboss",
+        dgend       = "dungeon",
+        duelend     = "duel",
+        raidend     = "raid",
+    }
 
     local battleRemote = GetRemote("Battle")
     if battleRemote and battleRemote:IsA("RemoteEvent") then
@@ -181,13 +184,22 @@ return function(ctx)
                         end
                     end
                 end
-            elseif ev == "cleared" then
-                Logic.BattleState.state = "cleared"
-                Logic.BattleState.lastClearedAt = os.clock()
-            elseif ev == "arenaresult" or ev == "duelend" then
+            elseif END_EVENTS[ev] then
+                -- Real mode completion event (NOT per-wave `cleared`!)
+                Logic.BattleState.state = "ended"
+                Logic.BattleState.lastEndedAt = os.clock()
+                if ev == "storyend" and type(payload) == "table" and States.autoStory then
+                    if payload.win == false then
+                        Notify("Auto Story", "Defeated on current stage — retrying...", Colors.Warning, 3)
+                    end
+                end
+                if ev == "arenaresult" or ev == "arenaend" or ev == "duelend" then
+                    Logic.BattleState.mode = "infinite"
+                end
+            elseif ev == "worldboss" and type(payload) == "table" and payload.ended then
                 Logic.BattleState.mode = "infinite"
-                Logic.BattleState.state = "cleared"
-                Logic.BattleState.lastClearedAt = os.clock()
+                Logic.BattleState.state = "ended"
+                Logic.BattleState.lastEndedAt = os.clock()
             elseif ev == "rvoffer" then
                 if States.autoInstantRetry then
                     task.spawn(function()
@@ -210,6 +222,10 @@ return function(ctx)
 
     function Logic.GetCurrentModeLabel()
         local m = Logic.BattleState.mode or "infinite"
+        if m == "infinite" and StoryUIModule and StoryUIModule.InStory then
+            local ok, inS = pcall(StoryUIModule.InStory)
+            if ok and inS then m = "story" end
+        end
         local labels = {
             infinite  = "Infinite Wave",
             story     = "Story Stage",
@@ -222,29 +238,37 @@ return function(ctx)
             duel      = "Duel",
             gboss     = "Guild Boss",
         }
-        local st = Logic.BattleState.state == "cleared" and " (Cleared)" or ""
+        local st = Logic.BattleState.state == "ended" and " (Finished)" or ""
         return (labels[m] or m) .. st
     end
 
     -- Can we start `desiredMode` right now?
-    -- Infinite wave is the idle background mode, so any farm mode can enter freely from Infinite.
+    -- Never interrupt an in-progress multi-wave Story / Boss fight!
     function Logic.CanEnterMode(desiredMode)
+        -- Give PlayerData 0.8s after a mode ends so star/unlock patches arrive before picking next stage
+        if Logic.BattleState.lastEndedAt > 0 and (os.clock() - Logic.BattleState.lastEndedAt) < 0.8 then
+            return false
+        end
+
         local cur = Logic.BattleState.mode or "infinite"
+        -- Sync with StoryUI.InStory() in case hub was injected mid-story before a `state` event fired
+        if cur == "infinite" and StoryUIModule and StoryUIModule.InStory then
+            local ok, inS = pcall(StoryUIModule.InStory)
+            if ok and inS then
+                cur = "story"
+                Logic.BattleState.mode = "story"
+                Logic.BattleState.state = "fight"
+            end
+        end
+
         if cur == "infinite" then
             return true
         end
         if cur == desiredMode then
-            if Logic.BattleState.state == "cleared" then
-                return true
-            end
-            -- Safety fallback: if mode fight ended without cleared event and no foes alive for >2s
-            if not HasAliveFoes() and (os.clock() - Logic.BattleState.lastStateAt) > 2.5 then
-                return true
-            end
-            return false
+            return Logic.BattleState.state == "ended" or Logic.BattleState.state == "result"
         end
-        -- Different special mode active: only interrupt if it's already cleared
-        return Logic.BattleState.state == "cleared"
+        -- Different special mode active: only enter once it has officially ended
+        return Logic.BattleState.state == "ended" or Logic.BattleState.state == "result"
     end
 
     -- ====================== SMART STORY HELPERS (UNLOCK-AWARE) ======================
@@ -437,6 +461,9 @@ return function(ctx)
         local ok, res = SafeInvoke("Story", "start", stageNum, diffId)
         if ok and type(res) == "table" then
             if res.ok then
+                Logic.BattleState.mode = "story"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
                 if not silentIfOk then
                     local d = Logic.GetPlayerData()
                     Notify("Story", "Started " .. Logic.FormatStageLabel(stageNum, diffId, d), Colors.Success, 2.5)
@@ -504,6 +531,9 @@ return function(ctx)
         local ok, res = SafeInvoke("WorldBoss", "fight")
         if ok and type(res) == "table" then
             if res.ok then
+                Logic.BattleState.mode = "worldboss"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
                 Notify("World Boss", "Joined World Boss fight!", Colors.Success, 3)
                 return true
             elseif res.msg then
@@ -533,6 +563,9 @@ return function(ctx)
         local ok, res = SafeInvoke("Rush", "start", bossId)
         if ok and type(res) == "table" then
             if res.ok then
+                Logic.BattleState.mode = "bossrush"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
                 Notify("Boss Rush", "Started " .. States.selectedBossRush, Colors.Success, 2.5)
                 return true
             elseif res.msg then
@@ -564,6 +597,9 @@ return function(ctx)
         local ok, res = SafeInvoke("Elem", "start", bossId)
         if ok and type(res) == "table" then
             if res.ok then
+                Logic.BattleState.mode = "elemrush"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
                 Notify("Elemental Rush", "Started " .. States.selectedElemRush, Colors.Success, 2.5)
                 return true
             elseif res.msg then
@@ -578,6 +614,9 @@ return function(ctx)
         local ok, res = SafeInvoke("Raid", "start")
         if ok and type(res) == "table" then
             if res.ok then
+                Logic.BattleState.mode = "raid"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
                 Notify("Raid", "Raid started!", Colors.Success, 2.5)
                 return true
             elseif res.msg then
@@ -630,6 +669,9 @@ return function(ctx)
 
         local fOk, fRes = SafeInvoke("Arena", "fight", weakest.userId)
         if fOk and type(fRes) == "table" and fRes.ok then
+            Logic.BattleState.mode = "arena"
+            Logic.BattleState.state = "fight"
+            Logic.BattleState.lastStateAt = os.clock()
             Notify("Arena PvP", "Fighting " .. tostring(weakest.name or "Opponent") .. " (Left: " .. tostring((listRes.left or 1) - 1) .. ")", Colors.Success, 3)
             return true
         else
