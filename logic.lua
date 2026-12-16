@@ -65,6 +65,7 @@ return function(ctx)
     local ServerClock = SafeRequire(SharedFolder, "ServerClock")
     local StoryMod    = SafeRequire(SharedFolder, "Story")
     local DefsMod     = SafeRequire(SharedFolder, "Defs")
+    local PassivesMod = SafeRequire(SharedFolder, "Passives")
     local WorldBossM  = SafeRequire(SharedFolder, "WorldBoss")
     local BossRushM   = SafeRequire(SharedFolder, "BossRush")
     local ElemRushM   = SafeRequire(SharedFolder, "ElemRush")
@@ -987,54 +988,146 @@ return function(ctx)
         return false
     end
 
-    -- ====================== SMART EQUIP (GEAR & BEST PET) ======================
-    local function ScoreGearForRole(g, def, role)
+    -- ====================== SMART EQUIP v2.4 (LV 1 TO LV 200+ ENDGAME ENGINE) ======================
+    local function AnalyzeUnitPassive(unitKey)
+        local traits = {
+            wantsDodge = false,
+            wantsSpd   = false,
+            wantsEn    = false,
+            wantsTank  = false,
+            isBossKill = false,
+        }
+        if not PassivesMod or not PassivesMod.For then return traits end
+        local ok, p = pcall(PassivesMod.For, unitKey)
+        if not ok or type(p) ~= "table" then return traits end
+        if p.dodgeCounter or (type(p.stats) == "table" and (tonumber(p.stats.dodge) or 0) > 0) then
+            traits.wantsDodge = true
+        end
+        if p.nth or (type(p.ramp) == "table" and p.ramp.on == "attack") then
+            traits.wantsSpd = true
+        end
+        if p.onSp or p.every or p.aura then
+            traits.wantsEn = true
+        end
+        if p.taunt or p.thorns or (type(p.stats) == "table" and (tonumber(p.stats.dr) or 0) >= 0.15) then
+            traits.wantsTank = true
+        end
+        if p.vsBoss then
+            traits.isBossKill = true
+        end
+        return traits
+    end
+
+    local function ScoreGearForUnit(g, def, unit, profile)
         local r = tonumber(g.r) or 1
-        local lv = tonumber(g.l) or 0
-        local s = type(g.s) == "table" and g.s or {}
-        local score = r * 120 + lv * 20
+        local role = unit.role
+        local traits = unit.traits or {}
 
-        local atk     = tonumber(s.atk) or 0
-        local crit    = tonumber(s.crit) or 0
-        local critDmg = tonumber(s.critDmg) or 0
-        local spd     = tonumber(s.spd) or 0
-        local sp      = tonumber(s.sp) or 0
-        local en      = tonumber(s.en) or 0
-        local hp      = tonumber(s.hp) or 0
-        local dr      = tonumber(s.dr) or 0
-        local heal    = tonumber(s.heal) or 0
-        local ls      = tonumber(s.ls) or 0
-        local dodge   = tonumber(s.dodge) or 0
-
-        if role == "dps" then
-            score += atk * 10 + crit * 900 + critDmg * 480 + spd * 750 + sp * 500
-                   + en * 220 + ls * 350 + hp * 0.04 + dr * 50
-        elseif role == "bruiser" then
-            score += atk * 8 + crit * 650 + critDmg * 360 + spd * 600 + sp * 350
-                   + hp * 0.45 + dr * 950 + ls * 650 + dodge * 450 + en * 200
-        elseif role == "tank" then
-            score += hp * 1.0 + dr * 2600 + heal * 750 + dodge * 700 + ls * 500
-                   + atk * 1 + en * 250
-        else -- support / healer
-            score += en * 1200 + heal * 1500 + hp * 0.8 + dr * 2200
-                   + sp * 450 + spd * 350 + atk * 0.5
+        -- Use official game scaling multipliers (works identically from Lv 1 Common to Lv 200+ Divine +Max!)
+        local lvMult = 1
+        if EquipMod and EquipMod.Power then
+            local okP, pm = pcall(EquipMod.Power, g)
+            if okP and type(pm) == "number" and pm > 0 then lvMult = pm end
+        else
+            lvMult = 1 + (tonumber(g.l) or 0) * 0.12
         end
 
+        local rarMult = (EquipMod and type(EquipMod.RarityMult) == "table" and tonumber(EquipMod.RarityMult[r])) or (0.8 + r * 0.45)
+        local quality = 0.5
+        if EquipMod and EquipMod.Quality then
+            local okQ, q = pcall(EquipMod.Quality, g)
+            if okQ and type(q) == "number" then quality = q end
+        end
+
+        -- Base tier + roll grade score (moderate so wrong-role gear doesn't beat BiS role gear, while R7/R8 endgame shines)
+        local score = rarMult * 130 + quality * 90 + (lvMult - 1) * 140
+
+        -- Effective upgraded substats
+        local s = type(g.s) == "table" and g.s or {}
+        local atk     = (tonumber(s.atk) or 0) * lvMult
+        local hp      = (tonumber(s.hp) or 0) * lvMult
+        local crit    = (tonumber(s.crit) or 0) * lvMult
+        local critDmg = (tonumber(s.critDmg) or 0) * lvMult
+        local spd     = (tonumber(s.spd) or 0) * lvMult
+        local sp      = (tonumber(s.sp) or 0) * lvMult
+        local en      = (tonumber(s.en) or 0) * lvMult
+        local dr      = (tonumber(s.dr) or 0) * lvMult
+        local heal    = (tonumber(s.heal) or 0) * lvMult
+        local ls      = (tonumber(s.ls) or 0) * lvMult
+        local dodge   = (tonumber(s.dodge) or 0) * lvMult
+
+        -- Profile modifiers
+        local offMult, defMult = 1.0, 1.0
+        if profile == "Full DPS (Speed / Boss)" then
+            offMult, defMult = 1.45, 0.45
+        elseif profile == "Survival (High Wave / Abyss)" then
+            offMult, defMult = 0.75, 1.65
+        end
+
+        -- Normalize flat ATK/HP with diminishing cap so Lv 200+ huge flat numbers stay balanced vs % Crit/SP/EN/DR
+        local atkScore = atk * 9.5
+        local hpScore  = hp * 0.75
+
+        if role == "dps" then
+            score += (atkScore + crit * 920 + critDmg * 500 + spd * 750 + sp * 560 + en * 260 + ls * 340) * offMult
+                   + (hpScore * 0.05 + dr * 80 + dodge * 120) * defMult
+        elseif role == "bruiser" then
+            score += (atkScore * 0.85 + crit * 680 + critDmg * 380 + spd * 620 + sp * 420 + en * 240) * offMult
+                   + (hpScore * 0.55 + dr * 1100 + ls * 680 + dodge * 480) * defMult
+        elseif role == "tank" then
+            score += (hpScore * 1.15 + dr * 2700 + heal * 800 + dodge * 750 + ls * 520) * defMult
+                   + (atkScore * 0.12 + en * 320 + sp * 150) * offMult
+        else -- support / healer
+            score += (en * 1300 + heal * 1550 + hpScore * 0.85 + dr * 2200) * defMult
+                   + (sp * 520 + spd * 380 + atkScore * 0.08) * offMult
+        end
+
+        -- Unit-specific passive synergy bonuses
+        if traits.wantsDodge then score += dodge * 850 end
+        if traits.wantsSpd   then score += spd * 520 end
+        if traits.wantsEn    then score += en * 650 + sp * 220 end
+        if traits.wantsTank  then score += dr * 900 + hpScore * 0.35 end
+
+        -- Endgame Gear Passive (`def.pv`) & Active Gear Ability (`def.ability`) scoring
         if type(def) == "table" then
             if type(def.pv) == "table" then
-                if role == "support" and type(def.pv.start) == "table" and def.pv.start.en then
-                    score += 140
-                elseif (role == "dps" or role == "bruiser") and (def.pv.vsBoss or def.pv.nth) then
-                    score += 130
-                elseif role == "tank" and (def.pv.regen or def.pv.thorns or def.pv.counter) then
-                    score += 130
+                local pv = def.pv
+                if (role == "support" or traits.wantsEn) and type(pv.start) == "table" and pv.start.en then
+                    score += 180
+                end
+                if (role == "dps" or role == "bruiser") then
+                    if pv.vsBoss then score += traits.isBossKill and 220 or 160 end
+                    if pv.nth then score += 160 end
+                    if pv.vsStatus then score += 110 end
+                end
+                if (role == "tank" or role == "bruiser" or traits.wantsTank) then
+                    if pv.regen or pv.thorns or pv.counter or pv.immune then score += 160 end
                 end
             end
+
             if type(def.ability) == "table" then
-                if (role == "dps" or role == "bruiser") and def.ability.hit then
-                    score += 240
-                elseif (role == "tank" or role == "support") and (def.ability.team or def.ability.self or def.ability.heal) then
-                    score += 240
+                local ab = def.ability
+                local abTierBonus = (r >= 8 and 650) or (r >= 7 and 460) or (r >= 5 and 240) or 100
+                if ab.hit then
+                    if role == "dps" or role == "bruiser" or profile == "Full DPS (Speed / Boss)" then
+                        score += abTierBonus * offMult
+                    else
+                        score += abTierBonus * 0.35
+                    end
+                end
+                if ab.team or ab.heal then
+                    if role == "support" or role == "tank" or profile == "Survival (High Wave / Abyss)" then
+                        score += abTierBonus * 1.15 * defMult
+                    else
+                        score += abTierBonus * 0.45
+                    end
+                end
+                if ab.self then
+                    if role == "tank" or role == "bruiser" or unit.isFront then
+                        score += abTierBonus * defMult
+                    else
+                        score += abTierBonus * 0.25
+                    end
                 end
             end
         end
@@ -1052,35 +1145,53 @@ return function(ctx)
         end
 
         local maxSlots = (MetaMod and MetaMod.GearSlots) or 2
+        local profile = States.equipProfile or "Balanced (Role-Aware)"
 
-        -- Build prioritized team list: Main Carry DPS first -> other DPS -> Tank -> Support/Healer
+        -- Build dynamic prioritized unit list (scales cleanly for Lv 1 to Lv 200+ Secret/Mythic/Evo teams)
         local units = {}
         for idx, fk in ipairs(d.team) do
             local ch = DefsMod and DefsMod.Chars and DefsMod.Chars[fk] or {}
             local cls = ch.class or "fighter"
             local isFront = idx <= 2
-            local role, prio
-            if cls == "ranged" then
-                role, prio = "dps", 1
+            local isSecret = (DefsMod and DefsMod.IsSecret and DefsMod.IsSecret(fk)) == true
+            local isEvo = type(d.evo) == "table" and d.evo[fk] == true
+            local stars = (type(d.owned) == "table" and tonumber(d.owned[fk])) or 0
+            local lv = (type(d.lv) == "table" and tonumber(d.lv[fk])) or 1
+            local rarity = tonumber(ch.rarity) or 1
+
+            local role
+            if profile == "Full DPS (Speed / Boss)" and (cls == "fighter" or cls == "ranged") then
+                role = "dps"
+            elseif cls == "ranged" then
+                role = "dps"
             elseif cls == "fighter" then
-                role, prio = (isFront and "bruiser" or "dps"), 2
+                role = (isFront and "bruiser" or "dps")
             elseif cls == "tank" then
-                role, prio = "tank", 3
+                role = "tank"
             else
-                role, prio = "support", 4
+                role = "support"
             end
+
+            -- Carry/Unit priority: Secret > Mythic > Legendary, Awakened/Evo, Stars, Level
+            -- DPS/Bruiser pick offensive gear first; Support/Tank pick utility/defensive gear
+            local isCarryRole = (role == "dps" or role == "bruiser")
+            local carryScore = (isCarryRole and 50000 or 0)
+                + (isSecret and 12000 or 0)
+                + rarity * 2500
+                + (isEvo and 1800 or 0)
+                + stars * 300
+                + lv * 10
+
             table.insert(units, {
-                key = fk,
-                name = ch.name or fk,
-                role = role,
-                prio = prio,
-                lv = (d.lv and tonumber(d.lv[fk])) or 1,
+                key        = fk,
+                name       = ch.name or fk,
+                role       = role,
+                isFront    = isFront,
+                carryScore = carryScore,
+                traits     = AnalyzeUnitPassive(fk),
             })
         end
-        table.sort(units, function(a, b)
-            if a.prio ~= b.prio then return a.prio < b.prio end
-            return a.lv > b.lv
-        end)
+        table.sort(units, function(a, b) return a.carryScore > b.carryScore end)
 
         -- Map currently equipped gear per unit by slot
         local currentByUnit = {}
@@ -1096,10 +1207,12 @@ return function(ctx)
 
         -- Collect all valid gear items
         local allGear = {}
+        local gearTypeById = {}
         for gid, g in pairs(d.gear) do
             if type(g) == "table" and g.t then
                 local def = EquipMod and EquipMod.Def and EquipMod.Def(g.t) or nil
                 table.insert(allGear, { id = gid, g = g, def = def, itemType = g.t })
+                gearTypeById[gid] = g.t
             end
         end
 
@@ -1111,9 +1224,9 @@ return function(ctx)
             for _, item in ipairs(allGear) do
                 if not usedGearIds[item.id] then
                     table.insert(scored, {
-                        id = item.id,
+                        id       = item.id,
                         itemType = item.itemType,
-                        score = ScoreGearForRole(item.g, item.def, u.role),
+                        score    = ScoreGearForUnit(item.g, item.def, u, profile),
                     })
                 end
             end
@@ -1131,35 +1244,60 @@ return function(ctx)
                 end
             end
 
-            -- Map chosen items onto slots while keeping already-worn matching items in place
+            -- Map chosen items onto slots while keeping already-worn matching items (or same-type upgrades) in their same slot
             local curSlots = currentByUnit[u.key] or {}
             local finalSlot = {}
             local remaining = {}
+
+            -- Pass 1: Keep exact matching gear IDs in place
             for _, cand in ipairs(chosen) do
-                local kept = false
+                local placed = false
                 for sIdx = 1, maxSlots do
                     if curSlots[sIdx] == cand.id and not finalSlot[sIdx] then
                         finalSlot[sIdx] = cand.id
-                        kept = true
+                        placed = true
                         break
                     end
                 end
-                if not kept then
-                    table.insert(remaining, cand.id)
-                end
+                if not placed then table.insert(remaining, cand) end
             end
+
+            -- Pass 2: Place same-type upgrades into the exact slot holding the old copy (avoids duplicate-type rejection!)
+            local stillRem = {}
+            for _, cand in ipairs(remaining) do
+                local placed = false
+                for sIdx = 1, maxSlots do
+                    local oldId = curSlots[sIdx]
+                    if not finalSlot[sIdx] and oldId and gearTypeById[oldId] == cand.itemType then
+                        finalSlot[sIdx] = cand.id
+                        placed = true
+                        break
+                    end
+                end
+                if not placed then table.insert(stillRem, cand) end
+            end
+
+            -- Pass 3: Fill any remaining open slots
             local remIdx = 1
             for sIdx = 1, maxSlots do
-                if not finalSlot[sIdx] and remaining[remIdx] then
-                    finalSlot[sIdx] = remaining[remIdx]
+                if not finalSlot[sIdx] and stillRem[remIdx] then
+                    finalSlot[sIdx] = stillRem[remIdx].id
                     remIdx += 1
                 end
             end
 
+            -- Apply changes safely (unequip conflicting duplicate type on another slot first if ever needed)
             for sIdx = 1, maxSlots do
                 local targetId = finalSlot[sIdx]
                 if targetId and curSlots[sIdx] ~= targetId then
-                    -- If current item in other slot has same itemType as targetId, unequip other slot first
+                    local targetType = gearTypeById[targetId]
+                    for otherSlot = 1, maxSlots do
+                        if otherSlot ~= sIdx and curSlots[otherSlot] and gearTypeById[curSlots[otherSlot]] == targetType then
+                            SafeInvoke("Gear", "unequip", u.key, otherSlot)
+                            curSlots[otherSlot] = nil
+                            task.wait(0.08)
+                        end
+                    end
                     local ok, res = SafeInvoke("Gear", "equip", u.key, sIdx, targetId)
                     if ok and type(res) == "table" and res.ok then
                         changes += 1
@@ -1172,9 +1310,9 @@ return function(ctx)
 
         if showFeedback then
             if changes > 0 then
-                Notify("Smart Equip", "Updated " .. changes .. " gear slot(s) across your team!", Colors.Success, 3.5)
+                Notify("Smart Equip (" .. profile:match("^([^%(]+)") .. ")", "Updated " .. changes .. " gear slot(s) across your team!", Colors.Success, 3.5)
             else
-                Notify("Smart Equip", "Your team already has the best gear equipped!", Colors.TextMuted, 3)
+                Notify("Smart Equip", "Your team already has the optimal gear for '" .. profile .. "'!", Colors.TextMuted, 3)
             end
         end
         return changes
@@ -1189,6 +1327,7 @@ return function(ctx)
             return false
         end
 
+        local profile = States.equipProfile or "Balanced (Role-Aware)"
         local bestId, bestScore, bestName = nil, -1, ""
         for pid, pet in pairs(d.petBag) do
             if type(pet) == "table" and pet.k then
@@ -1197,7 +1336,15 @@ return function(ctx)
                     local rarity = tonumber(def.rarity) or 1
                     local stars = tonumber(pet.st) or 0
                     local shiny = (PetsMod.IsShiny and PetsMod.IsShiny(pet)) and 1 or 0
-                    local roleBonus = (def.role == "support" and 120) or (def.role == "attack" and 100) or 40
+                    local roleBonus
+                    if profile == "Full DPS (Speed / Boss)" then
+                        roleBonus = (def.role == "attack" and 220) or (def.role == "support" and 140) or 30
+                    elseif profile == "Survival (High Wave / Abyss)" then
+                        roleBonus = (def.role == "support" and 220) or (def.role == "defense" and 160) or 80
+                    else
+                        roleBonus = (def.role == "support" and 160) or (def.role == "attack" and 120) or 50
+                    end
+
                     local statSum, statN = 0, 0
                     if type(pet.s) == "table" then
                         for _, sv in pairs(pet.s) do
@@ -1211,9 +1358,9 @@ return function(ctx)
                     local score = rarity * 10000
                         + (def.secret and 3000 or 0)
                         + shiny * 1500
-                        + stars * 350
+                        + stars * 400
                         + roleBonus
-                        + avgQ * 100
+                        + avgQ * 120
 
                     if score > bestScore then
                         bestScore = score

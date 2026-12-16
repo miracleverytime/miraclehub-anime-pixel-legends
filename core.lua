@@ -81,7 +81,7 @@ return function(ctx)
 
     -- ====================== HUB & GAME METADATA ======================
     ctx.GAME_NAME  = "Anime Pixel Legends"
-    ctx.HubVersion = "v2.3.0"
+    ctx.HubVersion = "v2.4.0"
 
     -- ====================== NAVIGATION DEFINITION (4 CLEAN TABS) ======================
     ctx.PAGES_CONFIG = {
@@ -149,6 +149,12 @@ return function(ctx)
     Data.RETRY_MODES = {
         "Instant Retry (Free)",
         "Use Revive Token First",
+    }
+
+    Data.EQUIP_PROFILES = {
+        "Balanced (Role-Aware)",
+        "Full DPS (Speed / Boss)",
+        "Survival (High Wave / Abyss)",
     }
 
     Data.DIFFICULTIES = {
@@ -244,6 +250,7 @@ return function(ctx)
         autoTavern       = false,
         autoOpenBags     = false,
         autoHatchEggs    = false,
+        equipProfile     = "Balanced (Role-Aware)",
         autoSmartEquip   = false,
         autoBestPet      = false,
         selectedMealOpt  = "",

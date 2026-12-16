@@ -254,11 +254,14 @@ return function(ctx)
 
         -- Section 2: Smart Equip (Role-Aware Gear & Best Pet)
         local _, eqContent = CreateSectionCard(" Smart Equip (Gear & Pet)", 2, Colors.Electric)
-        CreateInfoText(eqContent, "Role-Aware Auto Optimizer",
-            "- Otomatis baca class & posisi 4 unit timmu (DPS, Frontline Fighter, Tank, Support/Healer).\n" ..
-            "- Memilih 2 gear terbaik tanpa duplikat tipe item berdasarkan Rarity, Level, Substat & Ability.\n" ..
-            "- Mode AFK otomatis langsung upgrade saat drop gear/pet baru yang lebih bagus.",
+        CreateInfoText(eqContent, "Endgame-Ready Smart Optimizer",
+            "- Prioritas Carry otomatis: Secret > Mythic > Legendary, Evo, Stars & Level.\n" ..
+            "- Sadar pasif karakter (Dodge/SPD/Energy/Boss), skala level gear (Equip.Power), Grade, & Divine/Secret Ability.\n" ..
+            "- Pilih profil: Balanced (Role), Full DPS (Speed/Boss), atau Survival (High Wave/Abyss).",
             Colors.Electric)
+        CreateDropdown(eqContent, "Build Profile", Data.EQUIP_PROFILES, "equipProfile", function(val)
+            Notify("Smart Equip", "Profile set to: " .. tostring(val), Colors.Electric, 2.5)
+        end)
         BindToggle(eqContent, "Auto Smart Equip Gear (AFK)", "autoSmartEquip", function(state)
             if state then
                 task.spawn(function() Logic.SmartEquipGear(true) end)
