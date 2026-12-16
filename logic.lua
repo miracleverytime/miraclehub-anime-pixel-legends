@@ -71,6 +71,8 @@ return function(ctx)
     local RamenMod    = SafeRequire(SharedFolder, "Ramen")
     local TavernMod   = SafeRequire(SharedFolder, "Tavern")
     local PetsMod     = SafeRequire(SharedFolder, "Pets")
+    local EquipMod    = SafeRequire(SharedFolder, "Equip")
+    local MetaMod     = SafeRequire(SharedFolder, "Meta")
     local DuelMod     = SafeRequire(SharedFolder, "Duel")
 
     -- Registry of toggle setVisual callbacks so logic can cleanly sync UI when auto-stopping
@@ -985,6 +987,262 @@ return function(ctx)
         return false
     end
 
+    -- ====================== SMART EQUIP (GEAR & BEST PET) ======================
+    local function ScoreGearForRole(g, def, role)
+        local r = tonumber(g.r) or 1
+        local lv = tonumber(g.l) or 0
+        local s = type(g.s) == "table" and g.s or {}
+        local score = r * 120 + lv * 20
+
+        local atk     = tonumber(s.atk) or 0
+        local crit    = tonumber(s.crit) or 0
+        local critDmg = tonumber(s.critDmg) or 0
+        local spd     = tonumber(s.spd) or 0
+        local sp      = tonumber(s.sp) or 0
+        local en      = tonumber(s.en) or 0
+        local hp      = tonumber(s.hp) or 0
+        local dr      = tonumber(s.dr) or 0
+        local heal    = tonumber(s.heal) or 0
+        local ls      = tonumber(s.ls) or 0
+        local dodge   = tonumber(s.dodge) or 0
+
+        if role == "dps" then
+            score += atk * 10 + crit * 900 + critDmg * 480 + spd * 750 + sp * 500
+                   + en * 220 + ls * 350 + hp * 0.04 + dr * 50
+        elseif role == "bruiser" then
+            score += atk * 8 + crit * 650 + critDmg * 360 + spd * 600 + sp * 350
+                   + hp * 0.45 + dr * 950 + ls * 650 + dodge * 450 + en * 200
+        elseif role == "tank" then
+            score += hp * 1.0 + dr * 2600 + heal * 750 + dodge * 700 + ls * 500
+                   + atk * 1 + en * 250
+        else -- support / healer
+            score += en * 1200 + heal * 1500 + hp * 0.8 + dr * 2200
+                   + sp * 450 + spd * 350 + atk * 0.5
+        end
+
+        if type(def) == "table" then
+            if type(def.pv) == "table" then
+                if role == "support" and type(def.pv.start) == "table" and def.pv.start.en then
+                    score += 140
+                elseif (role == "dps" or role == "bruiser") and (def.pv.vsBoss or def.pv.nth) then
+                    score += 130
+                elseif role == "tank" and (def.pv.regen or def.pv.thorns or def.pv.counter) then
+                    score += 130
+                end
+            end
+            if type(def.ability) == "table" then
+                if (role == "dps" or role == "bruiser") and def.ability.hit then
+                    score += 240
+                elseif (role == "tank" or role == "support") and (def.ability.team or def.ability.self or def.ability.heal) then
+                    score += 240
+                end
+            end
+        end
+
+        return score
+    end
+
+    function Logic.SmartEquipGear(showFeedback)
+        local d = Logic.GetPlayerData()
+        if not d or type(d.team) ~= "table" or #d.team == 0 or type(d.gear) ~= "table" then
+            if showFeedback then
+                Notify("Smart Equip", "Team or gear data not ready.", Colors.Warning, 3)
+            end
+            return 0
+        end
+
+        local maxSlots = (MetaMod and MetaMod.GearSlots) or 2
+
+        -- Build prioritized team list: Main Carry DPS first -> other DPS -> Tank -> Support/Healer
+        local units = {}
+        for idx, fk in ipairs(d.team) do
+            local ch = DefsMod and DefsMod.Chars and DefsMod.Chars[fk] or {}
+            local cls = ch.class or "fighter"
+            local isFront = idx <= 2
+            local role, prio
+            if cls == "ranged" then
+                role, prio = "dps", 1
+            elseif cls == "fighter" then
+                role, prio = (isFront and "bruiser" or "dps"), 2
+            elseif cls == "tank" then
+                role, prio = "tank", 3
+            else
+                role, prio = "support", 4
+            end
+            table.insert(units, {
+                key = fk,
+                name = ch.name or fk,
+                role = role,
+                prio = prio,
+                lv = (d.lv and tonumber(d.lv[fk])) or 1,
+            })
+        end
+        table.sort(units, function(a, b)
+            if a.prio ~= b.prio then return a.prio < b.prio end
+            return a.lv > b.lv
+        end)
+
+        -- Map currently equipped gear per unit by slot
+        local currentByUnit = {}
+        for _, u in ipairs(units) do currentByUnit[u.key] = {} end
+        if MetaMod and MetaMod.Wearer then
+            for gid, _ in pairs(d.gear) do
+                local okW, wearer, slot = pcall(MetaMod.Wearer, d, gid)
+                if okW and wearer and currentByUnit[wearer] and slot then
+                    currentByUnit[wearer][slot] = gid
+                end
+            end
+        end
+
+        -- Collect all valid gear items
+        local allGear = {}
+        for gid, g in pairs(d.gear) do
+            if type(g) == "table" and g.t then
+                local def = EquipMod and EquipMod.Def and EquipMod.Def(g.t) or nil
+                table.insert(allGear, { id = gid, g = g, def = def, itemType = g.t })
+            end
+        end
+
+        local usedGearIds = {}
+        local changes = 0
+
+        for _, u in ipairs(units) do
+            local scored = {}
+            for _, item in ipairs(allGear) do
+                if not usedGearIds[item.id] then
+                    table.insert(scored, {
+                        id = item.id,
+                        itemType = item.itemType,
+                        score = ScoreGearForRole(item.g, item.def, u.role),
+                    })
+                end
+            end
+            table.sort(scored, function(a, b) return a.score > b.score end)
+
+            -- Pick top `maxSlots` items with distinct `itemType` (same item doesn't stack)
+            local chosen = {}
+            local chosenTypes = {}
+            for _, cand in ipairs(scored) do
+                if #chosen >= maxSlots then break end
+                if not chosenTypes[cand.itemType] then
+                    chosenTypes[cand.itemType] = true
+                    usedGearIds[cand.id] = true
+                    table.insert(chosen, cand)
+                end
+            end
+
+            -- Map chosen items onto slots while keeping already-worn matching items in place
+            local curSlots = currentByUnit[u.key] or {}
+            local finalSlot = {}
+            local remaining = {}
+            for _, cand in ipairs(chosen) do
+                local kept = false
+                for sIdx = 1, maxSlots do
+                    if curSlots[sIdx] == cand.id and not finalSlot[sIdx] then
+                        finalSlot[sIdx] = cand.id
+                        kept = true
+                        break
+                    end
+                end
+                if not kept then
+                    table.insert(remaining, cand.id)
+                end
+            end
+            local remIdx = 1
+            for sIdx = 1, maxSlots do
+                if not finalSlot[sIdx] and remaining[remIdx] then
+                    finalSlot[sIdx] = remaining[remIdx]
+                    remIdx += 1
+                end
+            end
+
+            for sIdx = 1, maxSlots do
+                local targetId = finalSlot[sIdx]
+                if targetId and curSlots[sIdx] ~= targetId then
+                    -- If current item in other slot has same itemType as targetId, unequip other slot first
+                    local ok, res = SafeInvoke("Gear", "equip", u.key, sIdx, targetId)
+                    if ok and type(res) == "table" and res.ok then
+                        changes += 1
+                        curSlots[sIdx] = targetId
+                    end
+                    task.wait(0.12)
+                end
+            end
+        end
+
+        if showFeedback then
+            if changes > 0 then
+                Notify("Smart Equip", "Updated " .. changes .. " gear slot(s) across your team!", Colors.Success, 3.5)
+            else
+                Notify("Smart Equip", "Your team already has the best gear equipped!", Colors.TextMuted, 3)
+            end
+        end
+        return changes
+    end
+
+    function Logic.SmartEquipBestPet(showFeedback)
+        local d = Logic.GetPlayerData()
+        if not d or type(d.petBag) ~= "table" or not PetsMod or not PetsMod.Defs then
+            if showFeedback then
+                Notify("Best Pet", "No pets found in your Pet Bag.", Colors.TextMuted, 3)
+            end
+            return false
+        end
+
+        local bestId, bestScore, bestName = nil, -1, ""
+        for pid, pet in pairs(d.petBag) do
+            if type(pet) == "table" and pet.k then
+                local def = PetsMod.Defs[pet.k]
+                if def then
+                    local rarity = tonumber(def.rarity) or 1
+                    local stars = tonumber(pet.st) or 0
+                    local shiny = (PetsMod.IsShiny and PetsMod.IsShiny(pet)) and 1 or 0
+                    local roleBonus = (def.role == "support" and 120) or (def.role == "attack" and 100) or 40
+                    local statSum, statN = 0, 0
+                    if type(pet.s) == "table" then
+                        for _, sv in pairs(pet.s) do
+                            if type(sv) == "number" then
+                                statSum += sv
+                                statN += 1
+                            end
+                        end
+                    end
+                    local avgQ = statN > 0 and (statSum / statN) or 1
+                    local score = rarity * 10000
+                        + (def.secret and 3000 or 0)
+                        + shiny * 1500
+                        + stars * 350
+                        + roleBonus
+                        + avgQ * 100
+
+                    if score > bestScore then
+                        bestScore = score
+                        bestId = pid
+                        bestName = def.name or pet.k
+                    end
+                end
+            end
+        end
+
+        if not bestId then
+            if showFeedback then Notify("Best Pet", "No valid pets in Pet Bag.", Colors.TextMuted, 3) end
+            return false
+        end
+        if d.petId == bestId then
+            if showFeedback then
+                Notify("Best Pet", "Already equipping your best pet (" .. bestName .. ")!", Colors.TextMuted, 3)
+            end
+            return false
+        end
+
+        local ok, res = SafeInvoke("Pet", "equip", bestId)
+        if ok and type(res) == "table" and res.ok then
+            Notify("Best Pet", "Equipped best pet: " .. bestName .. "!", Colors.Success, 3.5)
+            return true
+        end
+        return false
+    end
+
     function Logic.Resync()
         SafeFire("Resync")
         Notify("System", "Resync sent to server.", Colors.Electric, 2.5)
@@ -1090,9 +1348,9 @@ return function(ctx)
         end
     end)
 
-    -- 3. Periodic AFK Farm Loop (Claim, Free Roll, Tavern, Bags, Eggs)
+    -- 3. Periodic AFK Farm Loop (Claim, Free Roll, Tavern, Bags, Eggs, Smart Equip)
     task.spawn(function()
-        local lastClaim, lastFreeRoll, lastTavern, lastBagEgg = 0, 0, 0, 0
+        local lastClaim, lastFreeRoll, lastTavern, lastBagEgg, lastEquip = 0, 0, 0, 0, 0
         while _G._MiracleHubSession == SESSION do
             local now = os.clock()
             if States.autoClaim and (now - lastClaim) >= (States.claimDelay or 20) then
@@ -1111,6 +1369,11 @@ return function(ctx)
                 lastBagEgg = now
                 if States.autoOpenBags then Logic.OpenAllBags(false) end
                 if States.autoHatchEggs then Logic.HatchAvailableEggs(false) end
+            end
+            if (States.autoSmartEquip or States.autoBestPet) and (now - lastEquip) >= 20 then
+                lastEquip = now
+                if States.autoSmartEquip then Logic.SmartEquipGear(false) end
+                if States.autoBestPet then Logic.SmartEquipBestPet(false) end
             end
             task.wait(1)
         end

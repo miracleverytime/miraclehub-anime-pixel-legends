@@ -252,8 +252,32 @@ return function(ctx)
         local _, tavLbl  = CreateStatRow(statContent, "Tavern Status", Logic.GetTavernSummary(), Colors.Electric)
         local _, bagsLbl = CreateStatRow(statContent, "Bags & Pet Eggs", "Checking...", Colors.Warning)
 
-        -- Section 2: Passive AFK Automation
-        local _, afkContent = CreateSectionCard(" AFK Automation", 2, Colors.Success)
+        -- Section 2: Smart Equip (Role-Aware Gear & Best Pet)
+        local _, eqContent = CreateSectionCard(" Smart Equip (Gear & Pet)", 2, Colors.Electric)
+        CreateInfoText(eqContent, "Role-Aware Auto Optimizer",
+            "- Otomatis baca class & posisi 4 unit timmu (DPS, Frontline Fighter, Tank, Support/Healer).\n" ..
+            "- Memilih 2 gear terbaik tanpa duplikat tipe item berdasarkan Rarity, Level, Substat & Ability.\n" ..
+            "- Mode AFK otomatis langsung upgrade saat drop gear/pet baru yang lebih bagus.",
+            Colors.Electric)
+        BindToggle(eqContent, "Auto Smart Equip Gear (AFK)", "autoSmartEquip", function(state)
+            if state then
+                task.spawn(function() Logic.SmartEquipGear(true) end)
+            end
+        end)
+        BindToggle(eqContent, "Auto Equip Best Pet (AFK)", "autoBestPet", function(state)
+            if state then
+                task.spawn(function() Logic.SmartEquipBestPet(true) end)
+            end
+        end)
+        CreateActionButton(eqContent, "Smart Equip Best Gear Now", function()
+            Logic.SmartEquipGear(true)
+        end, Colors.Success)
+        CreateActionButton(eqContent, "Equip Best Pet Now", function()
+            Logic.SmartEquipBestPet(true)
+        end, Colors.Electric)
+
+        -- Section 3: Passive AFK Automation
+        local _, afkContent = CreateSectionCard(" AFK Automation", 3, Colors.Success)
         BindToggle(afkContent, "Auto Tavern (Collect & Resend Idle)", "autoTavern", function(state)
             if state then
                 Notify("Auto Tavern ON", "Auto collecting finished runs & sending idle fighters.", Colors.Success, 3.5)
@@ -282,8 +306,8 @@ return function(ctx)
             Logic.HatchAvailableEggs(true)
         end, Colors.Electric)
 
-        -- Section 3: Smart Ramen Kitchen
-        local _, ramenContent = CreateSectionCard(" Smart Ramen Kitchen", 3, Colors.Warning)
+        -- Section 4: Smart Ramen Kitchen
+        local _, ramenContent = CreateSectionCard(" Smart Ramen Kitchen", 4, Colors.Warning)
         if States.selectedMealOpt == "" then
             local mOpts = Logic.GetMealOptions()
             if mOpts and mOpts[1] then States.selectedMealOpt = mOpts[1] end

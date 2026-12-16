@@ -81,7 +81,7 @@ return function(ctx)
 
     -- ====================== HUB & GAME METADATA ======================
     ctx.GAME_NAME  = "Anime Pixel Legends"
-    ctx.HubVersion = "v2.2.0"
+    ctx.HubVersion = "v2.3.0"
 
     -- ====================== NAVIGATION DEFINITION (4 CLEAN TABS) ======================
     ctx.PAGES_CONFIG = {
@@ -99,6 +99,7 @@ return function(ctx)
         {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"}, {"speedrun", "Story"},
         {"tavern", "AFK Farm"}, {"claim", "AFK Farm"}, {"daily", "AFK Farm"}, {"free", "AFK Farm"},
         {"bag", "AFK Farm"}, {"egg", "AFK Farm"}, {"pet", "AFK Farm"}, {"ramen", "AFK Farm"}, {"guild", "AFK Farm"},
+        {"equip", "AFK Farm"}, {"gear", "AFK Farm"}, {"smart", "AFK Farm"},
         {"afk", "Settings"}, {"resync", "Settings"}, {"ultralow", "Settings"}, {"settings", "Settings"},
     }
 
@@ -108,6 +109,7 @@ return function(ctx)
         "autoWorldBoss", "autoBossRush", "autoElemRush", "autoArena",
         "autoStory",
         "autoClaim", "autoFreeRoll", "autoTavern", "autoOpenBags", "autoHatchEggs",
+        "autoSmartEquip", "autoBestPet",
         "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
@@ -124,6 +126,8 @@ return function(ctx)
         autoTavern       = "Auto Tavern",
         autoOpenBags     = "Auto Open Bags",
         autoHatchEggs    = "Auto Hatch Eggs",
+        autoSmartEquip   = "Auto Smart Equip",
+        autoBestPet      = "Auto Best Pet",
         antiAfk          = "Anti AFK",
     }
 
@@ -240,6 +244,8 @@ return function(ctx)
         autoTavern       = false,
         autoOpenBags     = false,
         autoHatchEggs    = false,
+        autoSmartEquip   = false,
+        autoBestPet      = false,
         selectedMealOpt  = "",
         cookAmount       = 1,
 
