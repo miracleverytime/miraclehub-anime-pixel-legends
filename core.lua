@@ -173,28 +173,10 @@ return function(ctx)
     }
 
     Data.BOSS_RUSH = {
-        "One-Tailed Sand Tanuki",
-        "Two-Tailed Flame Cat",
-        "Three-Tailed Coral Turtle",
-        "Four-Tailed Lava Ape",
-        "Five-Tailed Steam Horse",
-        "Six-Tailed Acid Slug",
-        "Seven-Tailed Scale Beetle",
-        "Eight-Tailed Ink Ox",
-        "Nine-Tailed Fox",
-        "Ten-Tails",
+        "Tailed Beast Rush",
     }
     Data.BOSS_RUSH_ID = {
-        ["One-Tailed Sand Tanuki"]    = "bj_sand",
-        ["Two-Tailed Flame Cat"]      = "bj_cat",
-        ["Three-Tailed Coral Turtle"] = "bj_turtle",
-        ["Four-Tailed Lava Ape"]      = "bj_ape",
-        ["Five-Tailed Steam Horse"]   = "bj_horse",
-        ["Six-Tailed Acid Slug"]      = "bj_slug",
-        ["Seven-Tailed Scale Beetle"] = "bj_beetle",
-        ["Eight-Tailed Ink Ox"]       = "bj_ox",
-        ["Nine-Tailed Fox"]           = "bj_fox",
-        ["Ten-Tails"]                 = "bj_ten",
+        ["Tailed Beast Rush"] = "bijuu",
     }
 
     Data.ELEM_RUSH = {
@@ -260,7 +242,7 @@ return function(ctx)
         -- Scheduled / Smart Modes
         autoWorldBoss    = false,
         autoGuildBoss    = false,
-        selectedBossRush = "One-Tailed Sand Tanuki",
+        selectedBossRush = "Tailed Beast Rush",
         autoBossRush     = false,
         selectedElemRush = "Puck",
         autoElemRush     = false,

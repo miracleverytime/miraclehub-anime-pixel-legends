@@ -124,14 +124,16 @@ return function(ctx)
         -- #4 RIGHT: Boss Rush & Elemental Rush
         local _, rushContent = CreateSectionCard(" Boss & Elemental Rush", 4, Colors.Electric)
         CreateSubHeader(rushContent, "Boss Rush")
-        CreateDropdown(rushContent, "Boss Rush Target", Data.BOSS_RUSH, "selectedBossRush")
+        CreateDynamicDropdown(rushContent, "Boss Rush Mode", function()
+            return Logic.GetBossRushOptions()
+        end, "selectedBossRush")
         BindToggle(rushContent, "Auto Boss Rush (After CD)", "autoBossRush", function(state)
             if state then
                 local rest = Logic.GetBossRushCooldown()
                 if rest > 0 then
                     Notify("Boss Rush Standby", "On cooldown (" .. Logic.FormatTime(rest) .. "). Will start when ready.", Colors.Warning, 4)
                 else
-                    Notify("Boss Rush ON", "Target: " .. tostring(States.selectedBossRush), Colors.Success, 3)
+                    Notify("Boss Rush ON", "Starting " .. tostring(States.selectedBossRush) .. " (auto-continue ON)", Colors.Success, 3)
                 end
             end
         end)

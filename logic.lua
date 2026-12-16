@@ -238,6 +238,15 @@ return function(ctx)
                 TryDungeonTurn(payload)
             elseif ev == "dgchoice" then
                 TryDungeonChoice(payload)
+            elseif ev == "rushwin" then
+                -- Auto continue to next beast inside Boss Rush without waiting 15s
+                if States.autoBossRush then
+                    task.spawn(function()
+                        task.wait(0.35)
+                        if _G._MiracleHubSession ~= SESSION or not States.autoBossRush then return end
+                        SafeInvoke("Rush", "continue")
+                    end)
+                end
             elseif END_EVENTS[ev] then
                 Logic.BattleState.state = "ended"
                 Logic.BattleState.lastEndedAt = os.clock()
@@ -598,6 +607,38 @@ return function(ctx)
         return false, "failed"
     end
 
+    function Logic.GetBossRushOptions()
+        local out = {}
+        if BossRushM and type(BossRushM.Rushes) == "table" and #BossRushM.Rushes > 0 then
+            for _, r in ipairs(BossRushM.Rushes) do
+                if type(r) == "table" and r.name then
+                    table.insert(out, tostring(r.name))
+                end
+            end
+        end
+        if #out == 0 then
+            return Data.BOSS_RUSH or { "Tailed Beast Rush" }
+        end
+        return out
+    end
+
+    function Logic.ResolveBossRushId(selectedName)
+        local target = string.lower(tostring(selectedName or States.selectedBossRush or ""))
+        if BossRushM and type(BossRushM.Rushes) == "table" then
+            for _, r in ipairs(BossRushM.Rushes) do
+                if type(r) == "table" and r.id then
+                    if string.lower(tostring(r.name or "")) == target or string.lower(tostring(r.id)) == target then
+                        return r.id, r.name or r.id
+                    end
+                end
+            end
+            if BossRushM.Rushes[1] and BossRushM.Rushes[1].id then
+                return BossRushM.Rushes[1].id, BossRushM.Rushes[1].name or BossRushM.Rushes[1].id
+            end
+        end
+        return Data.BOSS_RUSH_ID[States.selectedBossRush] or "bijuu", States.selectedBossRush or "Tailed Beast Rush"
+    end
+
     function Logic.GetBossRushCooldown()
         local d = Logic.GetPlayerData()
         if not d or not BossRushM or not BossRushM.RestLeft then return 0 end
@@ -613,18 +654,18 @@ return function(ctx)
             end
             return false, "cooldown"
         end
-        local bossId = Data.BOSS_RUSH_ID[States.selectedBossRush] or "bj_sand"
-        local ok, res = SafeInvoke("Rush", "start", bossId)
+        local rushId, rushName = Logic.ResolveBossRushId(States.selectedBossRush)
+        local ok, res = SafeInvoke("Rush", "start", rushId)
         if ok and type(res) == "table" then
             if res.ok then
                 Logic.BattleState.mode = "bossrush"
                 Logic.BattleState.state = "fight"
                 Logic.BattleState.lastStateAt = os.clock()
-                Notify("Boss Rush", "Started " .. States.selectedBossRush, Colors.Success, 2.5)
+                Notify("Boss Rush", "Started " .. tostring(rushName) .. "!", Colors.Success, 2.5)
                 return true
             elseif res.msg then
                 Notify("Boss Rush", tostring(res.msg), Colors.Warning, 3.5)
-                return false, res.msg
+                return false, tostring(res.msg)
             end
         end
         return false, "failed"
@@ -1774,7 +1815,10 @@ return function(ctx)
                     end
                 elseif States.autoBossRush then
                     if Logic.GetBossRushCooldown() <= 0 and Logic.CanEnterMode("bossrush") then
-                        Logic.StartBossRush(true)
+                        local ok, reason = Logic.StartBossRush(true)
+                        if not ok and reason and reason ~= "cooldown" and reason ~= "failed" then
+                            AutoStopState("autoBossRush", "Boss Rush Stopped", tostring(reason), Colors.Warning)
+                        end
                         task.wait(States.bossDelay or 2.0)
                     else
                         task.wait(1.5)
