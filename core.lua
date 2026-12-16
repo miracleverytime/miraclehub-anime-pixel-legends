@@ -1,6 +1,6 @@
 -- ======================================================================
--- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS v2.2]
--- Lean, zero-redundancy foundation: only features NOT built into the game.
+-- Miracle Hub — core.lua  [ANIME PIXEL LEGENDS v3.0]
+-- Lean, zero-redundancy, endgame-ready foundation (Lv 1 to Lv 200+).
 -- ======================================================================
 
 return function(ctx)
@@ -81,9 +81,9 @@ return function(ctx)
 
     -- ====================== HUB & GAME METADATA ======================
     ctx.GAME_NAME  = "Anime Pixel Legends"
-    ctx.HubVersion = "v2.4.0"
+    ctx.HubVersion = "v3.0.0"
 
-    -- ====================== NAVIGATION DEFINITION (4 CLEAN TABS) ======================
+    -- ====================== NAVIGATION DEFINITION (4 FOCUSED TABS) ======================
     ctx.PAGES_CONFIG = {
         { name = "Combat",   icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
         { name = "Story",    icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
@@ -94,40 +94,42 @@ return function(ctx)
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
         {"target", "Combat"}, {"focus", "Combat"}, {"revive", "Combat"}, {"retry", "Combat"},
-        {"dungeon", "Combat"}, {"dodge", "Combat"}, {"arena", "Combat"}, {"pvp", "Combat"},
-        {"boss", "Combat"}, {"world", "Combat"}, {"rush", "Combat"}, {"elem", "Combat"},
-        {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"}, {"speedrun", "Story"},
-        {"tavern", "AFK Farm"}, {"claim", "AFK Farm"}, {"daily", "AFK Farm"}, {"free", "AFK Farm"},
-        {"bag", "AFK Farm"}, {"egg", "AFK Farm"}, {"pet", "AFK Farm"}, {"ramen", "AFK Farm"}, {"guild", "AFK Farm"},
-        {"equip", "AFK Farm"}, {"gear", "AFK Farm"}, {"smart", "AFK Farm"},
+        {"dungeon", "Combat"}, {"dodge", "Combat"}, {"crit", "Combat"}, {"arena", "Combat"}, {"pvp", "Combat"},
+        {"boss", "Combat"}, {"world", "Combat"}, {"rush", "Combat"}, {"elem", "Combat"}, {"guild", "Combat"},
+        {"story", "Story"}, {"push", "Story"}, {"stage", "Story"}, {"chapter", "Story"},
+        {"team", "AFK Farm"}, {"equip", "AFK Farm"}, {"gear", "AFK Farm"}, {"pet", "AFK Farm"}, {"fuse", "AFK Farm"},
+        {"tavern", "AFK Farm"}, {"claim", "AFK Farm"}, {"shop", "AFK Farm"}, {"token", "AFK Farm"},
+        {"bag", "AFK Farm"}, {"egg", "AFK Farm"}, {"ramen", "AFK Farm"},
         {"afk", "Settings"}, {"resync", "Settings"}, {"ultralow", "Settings"}, {"settings", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
-        "autoFocusTarget", "autoInstantRetry", "autoDungeonDodge",
-        "autoWorldBoss", "autoBossRush", "autoElemRush", "autoArena",
+        "autoFocusTarget", "autoInstantRetry", "autoDungeon",
+        "autoWorldBoss", "autoGuildBoss", "autoBossRush", "autoElemRush", "autoArena",
         "autoStory",
-        "autoClaim", "autoFreeRoll", "autoTavern", "autoOpenBags", "autoHatchEggs",
-        "autoSmartEquip", "autoBestPet",
+        "autoSmartEquip", "autoBestPet", "autoFusePets",
+        "autoClaim", "autoTavern", "autoTokenShop", "autoOpenBags", "autoHatchEggs",
         "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
         autoFocusTarget  = "Smart Focus Target",
         autoInstantRetry = "Auto Retry/Revive",
-        autoDungeonDodge = "Dungeon Perfect Dodge",
+        autoDungeon      = "Full Auto Dungeon",
         autoWorldBoss    = "Auto World Boss",
+        autoGuildBoss    = "Auto Guild Boss",
         autoBossRush     = "Auto Boss Rush",
         autoElemRush     = "Auto Elem Rush",
         autoArena        = "Auto Arena PvP",
         autoStory        = "Fast Smart Story",
-        autoClaim        = "Auto Claim & Guild",
-        autoFreeRoll     = "Auto Daily Free Roll",
-        autoTavern       = "Auto Tavern",
-        autoOpenBags     = "Auto Open Bags",
-        autoHatchEggs    = "Auto Hatch Eggs",
         autoSmartEquip   = "Auto Smart Equip",
         autoBestPet      = "Auto Best Pet",
+        autoFusePets     = "Auto Fuse Pets",
+        autoClaim        = "Auto Claim All",
+        autoTavern       = "Auto Tavern",
+        autoTokenShop    = "Auto Token Shop",
+        autoOpenBags     = "Auto Open Bags",
+        autoHatchEggs    = "Auto Hatch Eggs",
         antiAfk          = "Anti AFK",
     }
 
@@ -210,6 +212,34 @@ return function(ctx)
         ["Statue of God"] = "er_statue",
     }
 
+    -- Token Shop items (Guild + Arena)
+    Data.TOKEN_SHOP_OPTIONS = {
+        "Guild: Mythic Token (150)",
+        "Guild: Elemental Key (15)",
+        "Guild: Guild Loot Bag (60)",
+        "Guild: Pet Egg (20)",
+        "Guild: 25 Crest Tokens (15)",
+        "Guild: 5 Large XP Scrolls (10)",
+        "Arena: Mythic Token (300)",
+        "Arena: Pet Egg (40)",
+        "Arena: 50 Crest Tokens (40)",
+        "Arena: 1,000 Gems (30)",
+        "Arena: 5 Large XP Scrolls (20)",
+    }
+    Data.TOKEN_SHOP_MAP = {
+        ["Guild: Mythic Token (150)"]     = { shop = "guild", id = "mtoken", price = 150 },
+        ["Guild: Elemental Key (15)"]     = { shop = "guild", id = "ekey",   price = 15  },
+        ["Guild: Guild Loot Bag (60)"]    = { shop = "guild", id = "bag",    price = 60  },
+        ["Guild: Pet Egg (20)"]           = { shop = "guild", id = "egg",    price = 20  },
+        ["Guild: 25 Crest Tokens (15)"]   = { shop = "guild", id = "crest",  price = 15  },
+        ["Guild: 5 Large XP Scrolls (10)"]= { shop = "guild", id = "scroll", price = 10  },
+        ["Arena: Mythic Token (300)"]     = { shop = "arena", id = "mtoken", price = 300 },
+        ["Arena: Pet Egg (40)"]           = { shop = "arena", id = "egg",    price = 40  },
+        ["Arena: 50 Crest Tokens (40)"]   = { shop = "arena", id = "crest",  price = 40  },
+        ["Arena: 1,000 Gems (30)"]        = { shop = "arena", id = "gems",   price = 30  },
+        ["Arena: 5 Large XP Scrolls (20)"]= { shop = "arena", id = "scroll", price = 20  },
+    }
+
     ctx.Data = Data
 
     -- ====================== REMOTE REFERENCES ======================
@@ -225,10 +255,11 @@ return function(ctx)
         targetDelay      = 0.25,
         autoInstantRetry = false,
         retryMode        = "Instant Retry (Free)",
-        autoDungeonDodge = false,
+        autoDungeon      = false,
 
         -- Scheduled / Smart Modes
         autoWorldBoss    = false,
+        autoGuildBoss    = false,
         selectedBossRush = "One-Tailed Sand Tanuki",
         autoBossRush     = false,
         selectedElemRush = "Puck",
@@ -243,16 +274,26 @@ return function(ctx)
         autoStory        = false,
         storyDelay       = 1.2,
 
+        -- Smart Optimizer (Team, Gear, Pet, Fuse)
+        equipProfile     = "Balanced (Role-Aware)",
+        autoSmartEquip   = false,
+        autoBestPet      = false,
+        autoFusePets     = false,
+
         -- AFK Passive Farm
         autoClaim        = false,
-        autoFreeRoll     = false,
         claimDelay       = 20,
         autoTavern       = false,
         autoOpenBags     = false,
         autoHatchEggs    = false,
-        equipProfile     = "Balanced (Role-Aware)",
-        autoSmartEquip   = false,
-        autoBestPet      = false,
+        autoTokenShop    = false,
+        tokenShopItems   = {
+            ["Guild: Mythic Token (150)"] = true,
+            ["Guild: Elemental Key (15)"] = true,
+            ["Guild: Pet Egg (20)"]       = true,
+            ["Arena: Mythic Token (300)"] = true,
+            ["Arena: Pet Egg (40)"]       = true,
+        },
         selectedMealOpt  = "",
         cookAmount       = 1,
 

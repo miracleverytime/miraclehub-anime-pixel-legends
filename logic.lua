@@ -1,6 +1,6 @@
 -- ======================================================================
--- Miracle Hub — logic.lua  [ANIME PIXEL LEGENDS v2.2]
--- Zero-redundancy automation: only capabilities NOT built into the game.
+-- Miracle Hub — logic.lua  [ANIME PIXEL LEGENDS v3.0]
+-- Complete endgame-ready, zero-redundancy automation engine.
 -- ======================================================================
 
 return function(ctx)
@@ -62,19 +62,21 @@ return function(ctx)
     local BannerUIModule   = SafeRequire(ClientFolder, "BannerUI")
     local StoryUIModule    = SafeRequire(ClientFolder, "StoryUI")
 
-    local ServerClock = SafeRequire(SharedFolder, "ServerClock")
-    local StoryMod    = SafeRequire(SharedFolder, "Story")
-    local DefsMod     = SafeRequire(SharedFolder, "Defs")
-    local PassivesMod = SafeRequire(SharedFolder, "Passives")
-    local WorldBossM  = SafeRequire(SharedFolder, "WorldBoss")
-    local BossRushM   = SafeRequire(SharedFolder, "BossRush")
-    local ElemRushM   = SafeRequire(SharedFolder, "ElemRush")
-    local RamenMod    = SafeRequire(SharedFolder, "Ramen")
-    local TavernMod   = SafeRequire(SharedFolder, "Tavern")
-    local PetsMod     = SafeRequire(SharedFolder, "Pets")
-    local EquipMod    = SafeRequire(SharedFolder, "Equip")
-    local MetaMod     = SafeRequire(SharedFolder, "Meta")
-    local DuelMod     = SafeRequire(SharedFolder, "Duel")
+    local ServerClock  = SafeRequire(SharedFolder, "ServerClock")
+    local StoryMod     = SafeRequire(SharedFolder, "Story")
+    local DefsMod      = SafeRequire(SharedFolder, "Defs")
+    local PassivesMod  = SafeRequire(SharedFolder, "Passives")
+    local WorldBossM   = SafeRequire(SharedFolder, "WorldBoss")
+    local BossRushM    = SafeRequire(SharedFolder, "BossRush")
+    local ElemRushM    = SafeRequire(SharedFolder, "ElemRush")
+    local RamenMod     = SafeRequire(SharedFolder, "Ramen")
+    local TavernMod    = SafeRequire(SharedFolder, "Tavern")
+    local PetsMod      = SafeRequire(SharedFolder, "Pets")
+    local EquipMod     = SafeRequire(SharedFolder, "Equip")
+    local MetaMod      = SafeRequire(SharedFolder, "Meta")
+    local DuelMod      = SafeRequire(SharedFolder, "Duel")
+    local GuildMod     = SafeRequire(SharedFolder, "Guild")
+    local TokenShopMod = SafeRequire(SharedFolder, "TokenShop")
 
     -- Registry of toggle setVisual callbacks so logic can cleanly sync UI when auto-stopping
     ctx._toggleVisuals = ctx._toggleVisuals or {}
@@ -120,13 +122,14 @@ return function(ctx)
         return ok and data or nil
     end
 
-    -- ====================== EVENT-DRIVEN BATTLE TRACKER ======================
+    -- ====================== EVENT-DRIVEN BATTLE TRACKER & FULL AUTO DUNGEON ======================
     Logic.BattleState = {
         mode         = "infinite",
         state        = "fight",
         lastStateAt  = os.clock(),
         lastEndedAt  = 0,
         lastDodgeKey = nil,
+        lastTurnTok  = 0,
     }
 
     local END_EVENTS = {
@@ -140,6 +143,63 @@ return function(ctx)
         duelend     = "duel",
         raidend     = "raid",
     }
+
+    local function TryDungeonDodge(def)
+        if not States.autoDungeon or type(def) ~= "table" or type(def.who) ~= "table" then return end
+        local uid = player and player.UserId or 0
+        if not (table.find(def.who, uid) or table.find(def.who, 0)) then return end
+        if def.k == Logic.BattleState.lastDodgeKey then return end
+        Logic.BattleState.lastDodgeKey = def.k
+        local lead = tonumber(def.lead) or 0.12
+        local aim = tonumber(def.zone) or 0.6
+        task.spawn(function()
+            task.wait(math.max(0.05, lead + 0.08))
+            if _G._MiracleHubSession ~= SESSION or not States.autoDungeon then return end
+            SafeInvoke("Dungeon", "act", { a = "dodge", aim = aim })
+        end)
+    end
+
+    local function TryDungeonTurn(turnPayload)
+        if not States.autoDungeon or type(turnPayload) ~= "table" then return end
+        if type(turnPayload.def) == "table" then
+            TryDungeonDodge(turnPayload.def)
+        end
+        if turnPayload.wait ~= true then return end
+        Logic.BattleState.lastTurnTok += 1
+        local myTok = Logic.BattleState.lastTurnTok
+        local zone = tonumber(turnPayload.zone) or 0.6
+        task.spawn(function()
+            task.wait(0.35)
+            if _G._MiracleHubSession ~= SESSION or not States.autoDungeon or Logic.BattleState.lastTurnTok ~= myTok then return end
+            -- Try Ultimate -> Skill -> Attack, all aimed directly at green perfect crit zone
+            for _, action in ipairs({ "ult", "skill", "attack" }) do
+                local ok, res = SafeInvoke("Dungeon", "act", { a = action, aim = zone })
+                if ok and type(res) == "table" and res.ok then
+                    return
+                end
+                task.wait(0.1)
+            end
+        end)
+    end
+
+    local function TryDungeonChoice(choicePayload)
+        if not States.autoDungeon or type(choicePayload) ~= "table" or type(choicePayload.options) ~= "table" then return end
+        local tierRank = { chest = 4, rare = 3, common = 2, cursed = 1 }
+        local bestIdx, bestScore = 1, -1
+        for i, opt in ipairs(choicePayload.options) do
+            local tier = type(opt) == "table" and opt.tier or "common"
+            local sc = tierRank[tier] or 2
+            if sc > bestScore then
+                bestScore = sc
+                bestIdx = i
+            end
+        end
+        task.spawn(function()
+            task.wait(0.4)
+            if _G._MiracleHubSession ~= SESSION or not States.autoDungeon then return end
+            SafeInvoke("Dungeon", "boon", bestIdx)
+        end)
+    end
 
     local battleRemote = GetRemote("Battle")
     if battleRemote and battleRemote:IsA("RemoteEvent") then
@@ -166,27 +226,19 @@ return function(ctx)
                 Logic.BattleState.state = payload.state or "fight"
                 Logic.BattleState.lastStateAt = os.clock()
 
-                -- Dungeon Auto Perfect Dodge (hits exact green zone center)
-                if mode == "dungeon" and States.autoDungeonDodge and type(payload.dg) == "table" then
-                    local def = payload.dg.def
-                    if type(def) == "table" and type(def.who) == "table" then
-                        local uid = player and player.UserId or 0
-                        if table.find(def.who, uid) or table.find(def.who, 0) then
-                            if def.k ~= Logic.BattleState.lastDodgeKey then
-                                Logic.BattleState.lastDodgeKey = def.k
-                                local lead = tonumber(def.lead) or 0.12
-                                local aim = tonumber(def.zone) or 0.6
-                                task.spawn(function()
-                                    task.wait(math.max(0.05, lead + 0.08))
-                                    if _G._MiracleHubSession ~= SESSION or not States.autoDungeonDodge then return end
-                                    SafeInvoke("Dungeon", "act", { a = "dodge", aim = aim })
-                                end)
-                            end
-                        end
+                if mode == "dungeon" and type(payload.dg) == "table" then
+                    if type(payload.dg.def) == "table" then
+                        TryDungeonDodge(payload.dg.def)
+                    end
+                    if type(payload.dg.turn) == "table" then
+                        TryDungeonTurn(payload.dg.turn)
                     end
                 end
+            elseif ev == "dgturn" then
+                TryDungeonTurn(payload)
+            elseif ev == "dgchoice" then
+                TryDungeonChoice(payload)
             elseif END_EVENTS[ev] then
-                -- Real mode completion event (NOT per-wave `cleared`)
                 Logic.BattleState.state = "ended"
                 Logic.BattleState.lastEndedAt = os.clock()
                 if ev == "storyend" and type(payload) == "table" and States.autoStory then
@@ -194,7 +246,7 @@ return function(ctx)
                         Notify("Auto Story", "Defeated on current stage — retrying...", Colors.Warning, 3)
                     end
                 end
-                if ev == "arenaresult" or ev == "arenaend" or ev == "duelend" then
+                if ev == "arenaresult" or ev == "arenaend" or ev == "duelend" or ev == "gbossend" or ev == "dgend" then
                     Logic.BattleState.mode = "infinite"
                 end
             elseif ev == "worldboss" and type(payload) == "table" and payload.ended then
@@ -470,37 +522,18 @@ return function(ctx)
         return false, "Server did not respond"
     end
 
-    function Logic.StartChapterSpeedrun()
-        local stageNum, diffId, err = Logic.ResolveTargetStoryStage()
-        if not stageNum then
-            Notify("Speedrun", tostring(err), Colors.Warning, 4.5)
-            return false
-        end
-        local chIdx = math.floor((stageNum - 1) / 5) + 1
-        local startStage = (chIdx - 1) * 5 + 1
-        local ok, res = SafeInvoke("Story", "run", startStage, diffId)
-        if ok and type(res) == "table" then
-            if res.ok then
-                Logic.BattleState.mode = "story"
-                Logic.BattleState.state = "fight"
-                Logic.BattleState.lastStateAt = os.clock()
-                Notify("Speedrun", "Started Chapter " .. chIdx .. " speedrun!", Colors.Success, 3)
-                return true
-            elseif res.msg then
-                Notify("Speedrun", tostring(res.msg), Colors.Warning, 4)
-            end
-        end
-        return false
+    -- ====================== STATUS-AWARE BOSSES, GUILD BOSS, ARENA & DUNGEON ======================
+    function Logic.IsInGuild()
+        local d = Logic.GetPlayerData()
+        return d ~= nil and type(d.guild) == "string" and d.guild ~= ""
     end
 
-    -- ====================== STATUS-AWARE BOSSES, ARENA & DUNGEON ======================
     function Logic.GetWorldBossStatus()
         local now = ServerNow()
         if not WorldBossM or not WorldBossM.Up then
             return { up = false, text = "Unknown" }
         end
-        local up = false
-        local nextIn, leavesIn = 0, 0
+        local up, nextIn, leavesIn = false, 0, 0
         pcall(function()
             up = WorldBossM.Up(now) == true
             if up and WorldBossM.LeavesIn then
@@ -535,6 +568,31 @@ return function(ctx)
             elseif res.msg then
                 Notify("World Boss", tostring(res.msg), Colors.Warning, 3.5)
                 return false, res.msg
+            end
+        end
+        return false, "failed"
+    end
+
+    function Logic.FightGuildBoss(silentErr)
+        if not Logic.IsInGuild() then
+            if not silentErr then
+                Notify("Guild Boss", "Join a Guild first to fight Guild Boss!", Colors.Warning, 4)
+            end
+            return false, "no_guild"
+        end
+        local ok, res = SafeInvoke("Guild", "bossstart")
+        if ok and type(res) == "table" then
+            if res.ok then
+                Logic.BattleState.mode = "gboss"
+                Logic.BattleState.state = "fight"
+                Logic.BattleState.lastStateAt = os.clock()
+                Notify("Guild Boss", "Started Guild Boss fight!", Colors.Success, 3)
+                return true
+            elseif res.msg then
+                if not silentErr then
+                    Notify("Guild Boss", tostring(res.msg), Colors.Warning, 3.5)
+                end
+                return false, tostring(res.msg)
             end
         end
         return false, "failed"
@@ -606,7 +664,6 @@ return function(ctx)
         return false, "failed"
     end
 
-    -- Arena PvP (Smart Weakest Target)
     function Logic.HasPvpTeam()
         local d = Logic.GetPlayerData()
         if not d or not DuelMod or not DuelMod.Team then return true end
@@ -675,7 +732,7 @@ return function(ctx)
         return false
     end
 
-    -- ====================== AFK PASSIVE FARM: CLAIM, FREE ROLL, TAVERN, BAGS, EGGS, RAMEN ======================
+    -- ====================== AFK PASSIVE FARM: CLAIM ALL, TAVERN, TOKEN SHOP, BAGS, EGGS, FUSE, RAMEN ======================
     function Logic.GetFreeRollStatus()
         local d = Logic.GetPlayerData()
         if not d then return false, "Unknown" end
@@ -708,30 +765,98 @@ return function(ctx)
         return false
     end
 
+    -- Unified Claim: Standard (all/daily/group/bonus) + Daily Free 10x + Full Guild (checkin/chest/boss/quests/milestones)
     function Logic.ClaimAllRewards(showFeedback)
-        local claimedAny = false
+        local claimedCount = 0
         for _, kind in ipairs({ "all", "daily", "group", "bonus" }) do
             local ok, res = SafeInvoke("Claim", kind)
             if ok and type(res) == "table" and res.ok then
-                claimedAny = true
+                claimedCount += 1
             end
         end
-        -- Also claim Guild daily check-in silently
-        local gOk, gRes = SafeInvoke("Guild", "checkin")
-        if gOk and type(gRes) == "table" and gRes.ok then
-            claimedAny = true
+
+        if Logic.ClaimFreeRoll(false) then
+            claimedCount += 1
         end
+
+        if Logic.IsInGuild() then
+            for _, action in ipairs({ "checkin", "claim", "bossclaim" }) do
+                local ok, res = SafeInvoke("Guild", action)
+                if ok and type(res) == "table" and res.ok then
+                    claimedCount += 1
+                end
+            end
+            if GuildMod and type(GuildMod.Quests) == "table" then
+                for _, q in ipairs(GuildMod.Quests) do
+                    if q.id then
+                        local ok, res = SafeInvoke("Guild", "quest", q.id)
+                        if ok and type(res) == "table" and res.ok then claimedCount += 1 end
+                    end
+                end
+            end
+            if GuildMod and type(GuildMod.Milestones) == "table" then
+                for _, m in ipairs(GuildMod.Milestones) do
+                    if m.id then
+                        local ok, res = SafeInvoke("Guild", "milestone", m.id)
+                        if ok and type(res) == "table" and res.ok then claimedCount += 1 end
+                    end
+                end
+            end
+        end
+
         if showFeedback then
-            if claimedAny then
-                Notify("Claim", "Claimed available rewards & guild check-in!", Colors.Success, 3)
+            if claimedCount > 0 then
+                Notify("Claim All", "Claimed " .. claimedCount .. " reward(s)!", Colors.Success, 3)
             else
-                Notify("Claim", "Nothing new to claim right now.", Colors.TextMuted, 2.5)
+                Notify("Claim All", "Nothing new to claim right now.", Colors.TextMuted, 2.5)
             end
         end
-        return claimedAny
+        return claimedCount > 0
     end
 
-    -- Auto Tavern (Collect finished & Send idle parties)
+    -- Smart Auto Token Shop Buyer (Guild & Arena Shops)
+    function Logic.BuyTokenShopTargets(showFeedback)
+        local d = Logic.GetPlayerData()
+        if not d or not TokenShopMod then return 0 end
+        local selected = States.tokenShopItems
+        if type(selected) ~= "table" then return 0 end
+
+        local bought = 0
+        for label, enabled in pairs(selected) do
+            if enabled then
+                local info = Data.TOKEN_SHOP_MAP[label]
+                if info then
+                    local okC, coins = pcall(TokenShopMod.Coins, d, info.shop)
+                    local okL, left  = pcall(TokenShopMod.Left, d, info.shop, info.id)
+                    coins = okC and (tonumber(coins) or 0) or 0
+                    left  = okL and (tonumber(left) or 0) or 0
+
+                    while coins >= info.price and left > 0 do
+                        local ok, res = SafeInvoke("TokenShop", "buy", info.shop, info.id)
+                        if ok and type(res) == "table" and res.ok then
+                            bought += 1
+                            coins -= info.price
+                            left -= 1
+                        else
+                            break
+                        end
+                        task.wait(0.15)
+                    end
+                end
+            end
+        end
+
+        if showFeedback then
+            if bought > 0 then
+                Notify("Token Shop", "Purchased " .. bought .. " item(s)!", Colors.Success, 3.5)
+            else
+                Notify("Token Shop", "Not enough tokens or selected items sold out.", Colors.TextMuted, 3)
+            end
+        end
+        return bought
+    end
+
+    -- Auto Tavern
     function Logic.GetTavernSummary()
         local d = Logic.GetPlayerData()
         if not d or not TavernMod then return "N/A" end
@@ -844,7 +969,7 @@ return function(ctx)
         return collected, sent
     end
 
-    -- Loot Bags & Pet Eggs
+    -- Loot Bags & Pet Eggs & Safe Auto Fuse Duplicate Pets
     function Logic.OpenAllBags(showFeedback)
         local d = Logic.GetPlayerData()
         if not d then return 0 end
@@ -877,7 +1002,7 @@ return function(ctx)
         local room = PetsMod.Room and PetsMod.Room(d) or 0
         if room <= 0 then
             if showFeedback then
-                Notify("Pet Eggs", "Pet storage is full! Fuse or sell pets first.", Colors.Warning, 4)
+                Notify("Pet Eggs", "Pet storage is full! Turn on Auto Fuse Pets or sell pets.", Colors.Warning, 4)
             end
             return 0
         end
@@ -908,6 +1033,96 @@ return function(ctx)
             end
         end
         return hatched
+    end
+
+    -- Safe Auto Fuse: never eats Shiny, S/X Grade, equipped, or already-starred pets as fodder
+    function Logic.SmartFuseDuplicatePets(showFeedback)
+        local d = Logic.GetPlayerData()
+        if not d or type(d.petBag) ~= "table" or not PetsMod or not PetsMod.Defs then return 0 end
+        local maxStars = tonumber(PetsMod.MaxStars) or 5
+
+        local bySpecies = {}
+        for pid, pet in pairs(d.petBag) do
+            if type(pet) == "table" and pet.k then
+                local isShiny = (pet.sh ~= nil) or (PetsMod.IsShiny and PetsMod.IsShiny(pet) == true)
+                local stars = tonumber(pet.st) or 0
+                local gradeId = ""
+                if PetsMod.Grade then
+                    local okG, gr = pcall(PetsMod.Grade, pet.k, pet.s)
+                    if okG and type(gr) == "table" and gr.id then gradeId = tostring(gr.id) end
+                end
+                local statSum, statN = 0, 0
+                if type(pet.s) == "table" then
+                    for _, sv in pairs(pet.s) do
+                        if type(sv) == "number" then statSum += sv; statN += 1 end
+                    end
+                end
+                local avgQ = statN > 0 and (statSum / statN) or 1
+                local keepScore = (isShiny and 10000 or 0)
+                    + (pid == d.petId and 5000 or 0)
+                    + stars * 1000
+                    + ((gradeId == "X" and 800) or (gradeId == "S" and 500) or 0)
+                    + avgQ * 100
+
+                bySpecies[pet.k] = bySpecies[pet.k] or {}
+                table.insert(bySpecies[pet.k], {
+                    id        = pid,
+                    stars     = stars,
+                    isShiny   = isShiny,
+                    gradeId   = gradeId,
+                    equipped  = (pid == d.petId),
+                    keepScore = keepScore,
+                })
+            end
+        end
+
+        local fused = 0
+        for _, copies in pairs(bySpecies) do
+            if #copies >= 2 then
+                table.sort(copies, function(a, b) return a.keepScore > b.keepScore end)
+                local main = copies[1]
+                local curStars = main.stars
+                if curStars < maxStars then
+                    for i = 2, #copies do
+                        if curStars >= maxStars then break end
+                        local fod = copies[i]
+                        local safeFodder = (not fod.isShiny)
+                            and (not fod.equipped)
+                            and (fod.stars == 0)
+                            and (fod.gradeId ~= "S")
+                            and (fod.gradeId ~= "X")
+                        if safeFodder then
+                            local ok, res = SafeInvoke("Pet", "fuse", main.id, fod.id)
+                            if ok and type(res) == "table" and res.ok then
+                                fused += 1
+                                curStars = tonumber(res.stars) or (curStars + 1)
+                            end
+                            task.wait(0.15)
+                        end
+                    end
+                end
+            end
+        end
+
+        if showFeedback then
+            if fused > 0 then
+                Notify("Auto Fuse Pets", "Fused " .. fused .. " duplicate pet(s) safely!", Colors.Success, 3.5)
+            else
+                Notify("Auto Fuse Pets", "No safe duplicate pets to fuse right now.", Colors.TextMuted, 3)
+            end
+        end
+        return fused
+    end
+
+    -- One-click Run All AFK Tasks
+    function Logic.RunAllAfkTasks()
+        Logic.ClaimAllRewards(false)
+        Logic.RunTavernCycle(false)
+        Logic.OpenAllBags(false)
+        Logic.SmartFuseDuplicatePets(false)
+        Logic.HatchAvailableEggs(false)
+        Logic.BuyTokenShopTargets(false)
+        Notify("AFK Tasks", "Completed Claim, Tavern, Bags, Fuse, Hatch & Token Shop!", Colors.Success, 3.5)
     end
 
     -- Smart Ramen Kitchen
@@ -988,6 +1203,113 @@ return function(ctx)
         return false
     end
 
+    -- ====================== SMART TEAM BUILDER (AUTO BEST 4-UNIT COMP + FRONT/BACK) ======================
+    function Logic.SmartBuildBestTeam(autoEquipAfter)
+        local d = Logic.GetPlayerData()
+        if not d or type(d.owned) ~= "table" or not DefsMod or not DefsMod.Chars then
+            Notify("Smart Team", "Character data not ready.", Colors.Warning, 3)
+            return false
+        end
+
+        local profile = States.equipProfile or "Balanced (Role-Aware)"
+        local pool = {}
+        for fk, starVal in pairs(d.owned) do
+            local ch = DefsMod.Chars[fk]
+            if ch and starVal ~= false then
+                local isSecret = (DefsMod.IsSecret and DefsMod.IsSecret(fk)) == true
+                local rarity = tonumber(ch.rarity) or 1
+                local isEvo = type(d.evo) == "table" and d.evo[fk] == true
+                local stars = tonumber(starVal) or 0
+                local lv = (type(d.lv) == "table" and tonumber(d.lv[fk])) or 1
+                local cls = ch.class or "fighter"
+                local basePower = (tonumber(ch.atk) or 50) * 6 + (tonumber(ch.hp) or 800) * 0.25
+
+                local unitScore = (isSecret and 20000 or 0)
+                    + rarity * 4500
+                    + (isEvo and 2500 or 0)
+                    + stars * 450
+                    + lv * 35
+                    + basePower
+
+                local frontScore = ((cls == "tank" and 3000) or (cls == "fighter" and 1800) or (cls == "support" and 200) or 0)
+                    + (tonumber(ch.hp) or 0)
+
+                table.insert(pool, {
+                    key        = fk,
+                    name       = ch.name or fk,
+                    class      = cls,
+                    score      = unitScore,
+                    frontScore = frontScore,
+                })
+            end
+        end
+
+        if #pool == 0 then
+            Notify("Smart Team", "No owned fighters found.", Colors.Warning, 3)
+            return false
+        end
+        table.sort(pool, function(a, b) return a.score > b.score end)
+
+        local picked = {}
+        local pickedMap = {}
+        local function addUnit(u)
+            if not u or pickedMap[u.key] or #picked >= 4 then return false end
+            pickedMap[u.key] = true
+            table.insert(picked, u)
+            return true
+        end
+
+        -- Balanced / Survival: guarantee 1 strong Support/Healer (within reasonable tier of top unit)
+        if profile ~= "Full DPS (Speed / Boss)" then
+            local topScore = pool[1].score
+            for _, u in ipairs(pool) do
+                if (u.class == "support" or u.class == "healer") and u.score >= (topScore - 7500) then
+                    addUnit(u)
+                    break
+                end
+            end
+        end
+
+        -- Survival: guarantee 1 strong Tank if owned within reasonable tier
+        if profile == "Survival (High Wave / Abyss)" then
+            local topScore = pool[1].score
+            for _, u in ipairs(pool) do
+                if u.class == "tank" and u.score >= (topScore - 7500) then
+                    addUnit(u)
+                    break
+                end
+            end
+        end
+
+        -- Fill remaining slots with highest-scoring units overall
+        for _, u in ipairs(pool) do
+            if #picked >= 4 then break end
+            addUnit(u)
+        end
+
+        -- Position: Front (Slots 1-2) = highest frontScore (Tank/Fighter), Back (Slots 3-4) = Ranged/Support
+        table.sort(picked, function(a, b) return a.frontScore > b.frontScore end)
+
+        local newTeam = {}
+        local names = {}
+        for _, u in ipairs(picked) do
+            table.insert(newTeam, u.key)
+            table.insert(names, u.name)
+        end
+
+        SafeFire("SetTeam", newTeam)
+        Notify("Smart Team (" .. profile:match("^([^%(]+)") .. ")", "Front: " .. tostring(names[1] or "-") .. ", " .. tostring(names[2] or "-"), Colors.Success, 4.5)
+
+        if autoEquipAfter then
+            task.delay(0.8, function()
+                if _G._MiracleHubSession == SESSION then
+                    Logic.SmartEquipGear(true)
+                end
+            end)
+        end
+        return true
+    end
+
     -- ====================== SMART EQUIP v2.4 (LV 1 TO LV 200+ ENDGAME ENGINE) ======================
     local function AnalyzeUnitPassive(unitKey)
         local traits = {
@@ -1023,7 +1345,6 @@ return function(ctx)
         local role = unit.role
         local traits = unit.traits or {}
 
-        -- Use official game scaling multipliers (works identically from Lv 1 Common to Lv 200+ Divine +Max!)
         local lvMult = 1
         if EquipMod and EquipMod.Power then
             local okP, pm = pcall(EquipMod.Power, g)
@@ -1039,10 +1360,8 @@ return function(ctx)
             if okQ and type(q) == "number" then quality = q end
         end
 
-        -- Base tier + roll grade score (moderate so wrong-role gear doesn't beat BiS role gear, while R7/R8 endgame shines)
         local score = rarMult * 130 + quality * 90 + (lvMult - 1) * 140
 
-        -- Effective upgraded substats
         local s = type(g.s) == "table" and g.s or {}
         local atk     = (tonumber(s.atk) or 0) * lvMult
         local hp      = (tonumber(s.hp) or 0) * lvMult
@@ -1056,7 +1375,6 @@ return function(ctx)
         local ls      = (tonumber(s.ls) or 0) * lvMult
         local dodge   = (tonumber(s.dodge) or 0) * lvMult
 
-        -- Profile modifiers
         local offMult, defMult = 1.0, 1.0
         if profile == "Full DPS (Speed / Boss)" then
             offMult, defMult = 1.45, 0.45
@@ -1064,7 +1382,6 @@ return function(ctx)
             offMult, defMult = 0.75, 1.65
         end
 
-        -- Normalize flat ATK/HP with diminishing cap so Lv 200+ huge flat numbers stay balanced vs % Crit/SP/EN/DR
         local atkScore = atk * 9.5
         local hpScore  = hp * 0.75
 
@@ -1077,18 +1394,16 @@ return function(ctx)
         elseif role == "tank" then
             score += (hpScore * 1.15 + dr * 2700 + heal * 800 + dodge * 750 + ls * 520) * defMult
                    + (atkScore * 0.12 + en * 320 + sp * 150) * offMult
-        else -- support / healer
+        else
             score += (en * 1300 + heal * 1550 + hpScore * 0.85 + dr * 2200) * defMult
                    + (sp * 520 + spd * 380 + atkScore * 0.08) * offMult
         end
 
-        -- Unit-specific passive synergy bonuses
         if traits.wantsDodge then score += dodge * 850 end
         if traits.wantsSpd   then score += spd * 520 end
         if traits.wantsEn    then score += en * 650 + sp * 220 end
         if traits.wantsTank  then score += dr * 900 + hpScore * 0.35 end
 
-        -- Endgame Gear Passive (`def.pv`) & Active Gear Ability (`def.ability`) scoring
         if type(def) == "table" then
             if type(def.pv) == "table" then
                 local pv = def.pv
@@ -1147,7 +1462,6 @@ return function(ctx)
         local maxSlots = (MetaMod and MetaMod.GearSlots) or 2
         local profile = States.equipProfile or "Balanced (Role-Aware)"
 
-        -- Build dynamic prioritized unit list (scales cleanly for Lv 1 to Lv 200+ Secret/Mythic/Evo teams)
         local units = {}
         for idx, fk in ipairs(d.team) do
             local ch = DefsMod and DefsMod.Chars and DefsMod.Chars[fk] or {}
@@ -1172,8 +1486,6 @@ return function(ctx)
                 role = "support"
             end
 
-            -- Carry/Unit priority: Secret > Mythic > Legendary, Awakened/Evo, Stars, Level
-            -- DPS/Bruiser pick offensive gear first; Support/Tank pick utility/defensive gear
             local isCarryRole = (role == "dps" or role == "bruiser")
             local carryScore = (isCarryRole and 50000 or 0)
                 + (isSecret and 12000 or 0)
@@ -1193,7 +1505,6 @@ return function(ctx)
         end
         table.sort(units, function(a, b) return a.carryScore > b.carryScore end)
 
-        -- Map currently equipped gear per unit by slot
         local currentByUnit = {}
         for _, u in ipairs(units) do currentByUnit[u.key] = {} end
         if MetaMod and MetaMod.Wearer then
@@ -1205,7 +1516,6 @@ return function(ctx)
             end
         end
 
-        -- Collect all valid gear items
         local allGear = {}
         local gearTypeById = {}
         for gid, g in pairs(d.gear) do
@@ -1232,7 +1542,6 @@ return function(ctx)
             end
             table.sort(scored, function(a, b) return a.score > b.score end)
 
-            -- Pick top `maxSlots` items with distinct `itemType` (same item doesn't stack)
             local chosen = {}
             local chosenTypes = {}
             for _, cand in ipairs(scored) do
@@ -1244,12 +1553,10 @@ return function(ctx)
                 end
             end
 
-            -- Map chosen items onto slots while keeping already-worn matching items (or same-type upgrades) in their same slot
             local curSlots = currentByUnit[u.key] or {}
             local finalSlot = {}
             local remaining = {}
 
-            -- Pass 1: Keep exact matching gear IDs in place
             for _, cand in ipairs(chosen) do
                 local placed = false
                 for sIdx = 1, maxSlots do
@@ -1262,7 +1569,6 @@ return function(ctx)
                 if not placed then table.insert(remaining, cand) end
             end
 
-            -- Pass 2: Place same-type upgrades into the exact slot holding the old copy (avoids duplicate-type rejection!)
             local stillRem = {}
             for _, cand in ipairs(remaining) do
                 local placed = false
@@ -1277,7 +1583,6 @@ return function(ctx)
                 if not placed then table.insert(stillRem, cand) end
             end
 
-            -- Pass 3: Fill any remaining open slots
             local remIdx = 1
             for sIdx = 1, maxSlots do
                 if not finalSlot[sIdx] and stillRem[remIdx] then
@@ -1286,7 +1591,6 @@ return function(ctx)
                 end
             end
 
-            -- Apply changes safely (unequip conflicting duplicate type on another slot first if ever needed)
             for sIdx = 1, maxSlots do
                 local targetId = finalSlot[sIdx]
                 if targetId and curSlots[sIdx] ~= targetId then
@@ -1432,16 +1736,28 @@ return function(ctx)
         end
     end)
 
-    -- 2. Unified Smart Mode Scheduler (World Boss Priority -> Story -> Boss Rush -> Elem Rush -> Arena)
+    -- 2. Unified Smart Mode Scheduler (World Boss -> Guild Boss -> Story -> Boss Rush -> Elem Rush -> Arena)
     task.spawn(function()
         while _G._MiracleHubSession == SESSION do
-            local anyMode = States.autoWorldBoss or States.autoStory or States.autoBossRush
-                or States.autoElemRush or States.autoArena
+            local anyMode = States.autoWorldBoss or States.autoGuildBoss or States.autoStory
+                or States.autoBossRush or States.autoElemRush or States.autoArena
 
             if anyMode then
                 if States.autoWorldBoss and Logic.GetWorldBossStatus().up then
                     if Logic.CanEnterMode("worldboss") then
                         Logic.FightWorldBoss(true)
+                        task.wait(States.bossDelay or 2.0)
+                    else
+                        task.wait(0.8)
+                    end
+                elseif States.autoGuildBoss then
+                    if not Logic.IsInGuild() then
+                        AutoStopState("autoGuildBoss", "Guild Boss Stopped", "You are not in a Guild.", Colors.Warning)
+                    elseif Logic.CanEnterMode("gboss") then
+                        local ok, reason = Logic.FightGuildBoss(true)
+                        if not ok and reason and reason ~= "failed" then
+                            AutoStopState("autoGuildBoss", "Guild Boss Done", tostring(reason), Colors.Success)
+                        end
                         task.wait(States.bossDelay or 2.0)
                     else
                         task.wait(0.8)
@@ -1495,27 +1811,28 @@ return function(ctx)
         end
     end)
 
-    -- 3. Periodic AFK Farm Loop (Claim, Free Roll, Tavern, Bags, Eggs, Smart Equip)
+    -- 3. Periodic AFK Farm Loop (Claim All, Tavern, Token Shop, Bags, Fuse, Hatch, Smart Equip)
     task.spawn(function()
-        local lastClaim, lastFreeRoll, lastTavern, lastBagEgg, lastEquip = 0, 0, 0, 0, 0
+        local lastClaim, lastTavern, lastBagEgg, lastShop, lastEquip = 0, 0, 0, 0, 0
         while _G._MiracleHubSession == SESSION do
             local now = os.clock()
             if States.autoClaim and (now - lastClaim) >= (States.claimDelay or 20) then
                 lastClaim = now
                 Logic.ClaimAllRewards(false)
             end
-            if States.autoFreeRoll and (now - lastFreeRoll) >= 30 then
-                lastFreeRoll = now
-                Logic.ClaimFreeRoll(false)
-            end
             if States.autoTavern and (now - lastTavern) >= 20 then
                 lastTavern = now
                 Logic.RunTavernCycle(false)
             end
-            if (States.autoOpenBags or States.autoHatchEggs) and (now - lastBagEgg) >= 12 then
+            if (States.autoOpenBags or States.autoHatchEggs or States.autoFusePets) and (now - lastBagEgg) >= 12 then
                 lastBagEgg = now
                 if States.autoOpenBags then Logic.OpenAllBags(false) end
+                if States.autoFusePets then Logic.SmartFuseDuplicatePets(false) end
                 if States.autoHatchEggs then Logic.HatchAvailableEggs(false) end
+            end
+            if States.autoTokenShop and (now - lastShop) >= 25 then
+                lastShop = now
+                Logic.BuyTokenShopTargets(false)
             end
             if (States.autoSmartEquip or States.autoBestPet) and (now - lastEquip) >= 20 then
                 lastEquip = now
