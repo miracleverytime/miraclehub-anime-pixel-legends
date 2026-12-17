@@ -22,7 +22,18 @@ return function(ctx)
     local CreateDynamicDropdown = UI.CreateDynamicDropdown
     local CreateMultiSelect     = UI.CreateMultiSelect
     local CreateInfoText        = UI.CreateInfoText
-    local CreateStatRow         = UI.CreateStatRow
+    local _RawCreateStatRow     = UI.CreateStatRow
+
+    -- Safe StatRow wrapper: prevents value text from ever overflowing onto the left label
+    local function CreateStatRow(parent, label, value, valColor)
+        local r, valLbl = _RawCreateStatRow(parent, label, value, valColor)
+        if r then r.ClipsDescendants = true end
+        if valLbl then
+            valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            valLbl.ClipsDescendants = true
+        end
+        return r, valLbl
+    end
 
     ctx._toggleVisuals = ctx._toggleVisuals or {}
 
@@ -160,12 +171,12 @@ return function(ctx)
             wbLbl.TextColor3 = wb.up and Colors.Success or Colors.Warning
 
             local rest = Logic.GetBossRushCooldown()
-            rushCdLbl.Text = rest > 0 and ("Cooldown: " .. Logic.FormatTime(rest)) or "READY!"
+            rushCdLbl.Text = rest > 0 and ("CD: " .. Logic.FormatTime(rest)) or "READY!"
             rushCdLbl.TextColor3 = rest > 0 and Colors.Warning or Colors.Success
 
             local winsLeft, keys, teamOk = Logic.GetElemRushStatus()
-            local teamTag = teamOk and "Team OK" or "No Team"
-            elemStatLbl.Text = string.format("%d/3 | %d Key | %s", winsLeft, keys, teamTag)
+            local teamTag = teamOk and "OK" or "No Team"
+            elemStatLbl.Text = string.format("%d/3 | %dK | %s", winsLeft, keys, teamTag)
             elemStatLbl.TextColor3 = (teamOk and (winsLeft > 0 or keys > 0)) and Colors.Frozen or Colors.Warning
         end)
     end)
@@ -177,8 +188,17 @@ return function(ctx)
 
         local modeLbl, progLbl, targetLbl
 
+        local function refreshTargetLabel()
+            if not targetLbl then return end
+            pcall(function()
+                local info, isBlocked = Logic.GetTargetStoryInfoText()
+                targetLbl.Text = info
+                targetLbl.TextColor3 = isBlocked and Colors.Warning or Colors.Success
+            end)
+        end
+
         CreateDropdown(storyContent, "Story Mode", Data.STORY_MODES, "storyMode", function()
-            if targetLbl then pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end) end
+            refreshTargetLabel()
         end)
 
         CreateDynamicDropdown(storyContent, "Difficulty", function()
@@ -188,10 +208,10 @@ return function(ctx)
             if opts and opts[1] then States.selectedStageOpt = opts[1] end
             pcall(function()
                 if progLbl then progLbl.Text = Logic.GetStoryProgressSummary() end
-                if targetLbl then targetLbl.Text = Logic.GetTargetStoryInfoText() end
             end)
+            refreshTargetLabel()
             if tostring(val):find("[LOCKED]", 1, true) then
-                local _, err = Logic.ResolveTargetStoryStage()
+                local _, _, err = Logic.ResolveTargetStoryStage()
                 if err then Notify("Difficulty Locked", tostring(err), Colors.Warning, 4) end
             end
         end)
@@ -204,7 +224,7 @@ return function(ctx)
         CreateDynamicDropdown(storyContent, "Stage (Selected Mode)", function()
             return Logic.GetStageOptions()
         end, "selectedStageOpt", function(val)
-            if targetLbl then pcall(function() targetLbl.Text = Logic.GetTargetStoryInfoText() end) end
+            refreshTargetLabel()
             if tostring(val):sub(1, 8) == "[LOCKED]" then
                 Notify("Stage Locked", "Stage belum terbuka! Pakai 'Auto Push Next Unclear' untuk membukanya otomatis.", Colors.Warning, 4.5)
             end
@@ -232,9 +252,10 @@ return function(ctx)
 
         -- #2 RIGHT: Live Story Status & Guide
         local _, infoContent = CreateSectionCard(" Story Status & Guide", 2, Colors.Electric)
+        local initTarget, initBlocked = Logic.GetTargetStoryInfoText()
         _, modeLbl   = CreateStatRow(infoContent, "Current Mode", Logic.GetCurrentModeLabel(), Colors.Electric)
         _, progLbl   = CreateStatRow(infoContent, "Story Progress", Logic.GetStoryProgressSummary(), Colors.Gold)
-        _, targetLbl = CreateStatRow(infoContent, "Next Target", Logic.GetTargetStoryInfoText(), Colors.Success)
+        _, targetLbl = CreateStatRow(infoContent, "Next Target", initTarget, initBlocked and Colors.Warning or Colors.Success)
 
         CreateInfoText(infoContent, "Why Better Than In-Game Auto",
             "- Tanpa delay 5 detik antar stage & otomatis resume setelah World Boss / Guild Boss / Arena selesai.\n" ..
@@ -245,9 +266,7 @@ return function(ctx)
         SpawnLiveUpdater(modeLbl, 1.5, function()
             modeLbl.Text = Logic.GetCurrentModeLabel()
             progLbl.Text = Logic.GetStoryProgressSummary()
-            local info = Logic.GetTargetStoryInfoText()
-            targetLbl.Text = info
-            targetLbl.TextColor3 = info:sub(1, 8) == "Blocked:" and Colors.Warning or Colors.Success
+            refreshTargetLabel()
         end)
     end)
 
@@ -326,13 +345,13 @@ return function(ctx)
         SpawnLiveUpdater(lvLbl, 2.0, function()
             local d = Logic.GetPlayerData()
             if d then
-                lvLbl.Text = string.format("Lv %d | Best Wave %d", tonumber(d.level) or 1, tonumber(d.best) or 0)
-                resLbl.Text = string.format("%d Gems | %d Ore", tonumber(d.gems) or 0, tonumber(d.ore) or 0)
+                lvLbl.Text = string.format("Lv %d | Wave %d", tonumber(d.level) or 1, tonumber(d.best) or 0)
+                resLbl.Text = string.format("%s | %s Ore", Logic.FormatNum(d.gems), Logic.FormatNum(d.ore))
                 local wb = tonumber(d.wbBags) or 0
                 local gb = tonumber(d.lootBags) or 0
                 local pe = tonumber(d.petEggs) or 0
                 local be = tonumber(d.beastEggs) or 0
-                bagsLbl.Text = string.format("%d Bags | %d Pet / %d Beast Eggs", wb + gb, pe, be)
+                bagsLbl.Text = string.format("%d Bag | %dP / %dB", wb + gb, pe, be)
             end
             local freeReady, freeTxt = Logic.GetFreeRollStatus()
             freeLbl.Text = freeTxt

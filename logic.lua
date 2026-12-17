@@ -450,32 +450,43 @@ return function(ctx)
         return (ch - 1) * 5 + st, ch, st
     end
 
+    function Logic.FormatNum(n)
+        n = tonumber(n) or 0
+        if n >= 1e9 then
+            return string.format("%.1fB", n / 1e9)
+        elseif n >= 1e6 then
+            return string.format("%.1fM", n / 1e6)
+        elseif n >= 1e4 then
+            return string.format("%.1fK", n / 1e3)
+        end
+        return tostring(math.floor(n))
+    end
+
     function Logic.GetStoryProgressSummary()
         local d = Logic.GetPlayerData()
         if not d or not StoryMod or not StoryMod.Stages then return "N/A" end
         local diffId, diffName = Logic.ParseDiffId(States.selectedDiff)
         if StoryMod.DiffUnlocked and not StoryMod.DiffUnlocked(d, diffId) then
-            local req = StoryMod.UnlockText and StoryMod.UnlockText(diffId) or "Locked"
-            return diffName .. ": LOCKED (" .. tostring(req) .. ")"
+            return diffName .. " (Locked)"
         end
         local prog = StoryMod.Prog(d, diffId) or {}
         local cleared, total = 0, #StoryMod.Stages
         for i = 1, total do
             if (tonumber(prog[i]) or 0) > 0 then cleared += 1 end
         end
-        return string.format("%s: %d/%d Cleared", diffName, cleared, total)
+        return string.format("%s %d/%d", diffName, cleared, total)
     end
 
     function Logic.ResolveTargetStoryStage()
         local d = Logic.GetPlayerData()
         if not d or not StoryMod or not StoryMod.Stages then
-            return nil, nil, "PlayerData not ready yet."
+            return nil, nil, "PlayerData not ready yet.", "Loading..."
         end
         local diffId, diffName = Logic.ParseDiffId(States.selectedDiff)
 
         if StoryMod.DiffUnlocked and not StoryMod.DiffUnlocked(d, diffId) then
             local req = StoryMod.UnlockText and StoryMod.UnlockText(diffId) or ("Unlock " .. diffName .. " first")
-            return nil, nil, diffName .. " is locked! Requirement: " .. tostring(req)
+            return nil, nil, diffName .. " is locked! Requirement: " .. tostring(req), diffName .. " Locked"
         end
 
         local prog = StoryMod.Prog(d, diffId) or {}
@@ -483,49 +494,57 @@ return function(ctx)
         local mode = States.storyMode or "Auto Push Next Unclear"
 
         if mode == "Auto Push Next Unclear" then
+            local unlockedCount = 0
             for i = 1, total do
-                if StoryMod.Unlocked(prog, i) and (tonumber(prog[i]) or 0) == 0 then
-                    return i, diffId, nil
+                if StoryMod.Unlocked(prog, i) then
+                    unlockedCount += 1
+                    if (tonumber(prog[i]) or 0) == 0 then
+                        return i, diffId, nil, nil
+                    end
                 end
             end
             for i = 1, total do
                 if StoryMod.Unlocked(prog, i) and (tonumber(prog[i]) or 0) < 3 then
-                    return i, diffId, nil
+                    return i, diffId, nil, nil
                 end
             end
-            return nil, nil, "All " .. total .. " stages in " .. diffName .. " are already 3-starred!"
+            if unlockedCount < total then
+                local w2Wave = StoryMod.Diff and StoryMod.Diff(diffId) and StoryMod.Diff(diffId).w2
+                local reqTxt = w2Wave and ("Reach Best Wave " .. tostring(w2Wave) .. " to unlock World 2!") or "Unlock World 2 to continue!"
+                return nil, nil, "All " .. unlockedCount .. " unlocked stages in " .. diffName .. " are 3-starred! " .. reqTxt, "W1 Done (W2 Lock)"
+            end
+            return nil, nil, "All " .. total .. " stages in " .. diffName .. " are already 3-starred!", "All 3* Cleared!"
         elseif mode == "Farm Highest Unlocked Boss" then
             for i = total, 5, -5 do
                 if StoryMod.Unlocked(prog, i) then
-                    return i, diffId, nil
+                    return i, diffId, nil, nil
                 end
             end
-            return nil, nil, "No Boss stage (X-5) unlocked yet in " .. diffName .. ". Use 'Auto Push Next Unclear' first!"
+            return nil, nil, "No Boss stage (X-5) unlocked yet in " .. diffName .. ". Use 'Auto Push Next Unclear' first!", "No Boss Unlocked"
         else
             local stageNum = Logic.ParseStageNumber(States.selectedStageOpt)
             if not stageNum then
-                return nil, nil, "Select an UNLOCKED stage from the Stage dropdown first!"
+                return nil, nil, "Select an UNLOCKED stage from the Stage dropdown first!", "Pick Stage"
             end
             if not StoryMod.Unlocked(prog, stageNum) then
                 local lockTxt = StoryMod.StageLockText and StoryMod.StageLockText(stageNum, diffId) or "Stage is still locked!"
-                return nil, nil, tostring(lockTxt)
+                return nil, nil, tostring(lockTxt), "Stage Locked"
             end
-            return stageNum, diffId, nil
+            return stageNum, diffId, nil, nil
         end
     end
 
     function Logic.GetTargetStoryInfoText()
-        local stageNum, diffId, err = Logic.ResolveTargetStoryStage()
+        local stageNum, diffId, err, shortErr = Logic.ResolveTargetStoryStage()
         if not stageNum then
-            return "Blocked: " .. tostring(err)
+            return shortErr or "Locked", true
         end
         local info = StoryMod and StoryMod.Stages and StoryMod.Stages[stageNum]
         local ch = info and info.chapter or (math.floor((stageNum - 1) / 5) + 1)
         local st = info and info.index or (((stageNum - 1) % 5) + 1)
         local ore = StoryMod and StoryMod.OreFor and StoryMod.OreFor(stageNum, diffId) or 0
-        local frags = StoryMod and StoryMod.FragsFor and StoryMod.FragsFor(stageNum, false, diffId) or 0
         local tag = (st == 5) and " BOSS" or ""
-        return string.format("%d-%d%s | +%d Ore +%d Frag", ch, st, tag, ore, frags)
+        return string.format("%d-%d%s (+%d Ore)", ch, st, tag, ore), false
     end
 
     function Logic.StartStoryResolved(silentIfOk)
@@ -574,9 +593,9 @@ return function(ctx)
             end
         end)
         if up then
-            return { up = true, leavesIn = leavesIn, text = "ACTIVE! Leaves in " .. Logic.FormatTime(leavesIn) }
+            return { up = true, leavesIn = leavesIn, text = "ACTIVE (" .. Logic.FormatTime(leavesIn) .. ")" }
         else
-            return { up = false, nextIn = nextIn, text = "Closed (Opens in " .. Logic.FormatTime(nextIn) .. ")" }
+            return { up = false, nextIn = nextIn, text = "Closed (" .. Logic.FormatTime(nextIn) .. ")" }
         end
     end
 
@@ -955,7 +974,7 @@ return function(ctx)
         for _, r in ipairs(runs) do
             if (r.left or 0) <= 0 then ready += 1 end
         end
-        return string.format("%d/%d Active | %d Ready", #runs, slots, ready)
+        return string.format("%d/%d Run | %d Ready", #runs, slots, ready)
     end
 
     function Logic.RunTavernCycle(showFeedback)
