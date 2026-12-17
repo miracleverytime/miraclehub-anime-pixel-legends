@@ -368,21 +368,14 @@ return function(ctx)
         BindToggle(sysContent, "Show Notifications", "showNotifications")
         BindToggle(sysContent, "Minimize to Tray (close button)", "minimizeToTray")
 
-        -- #2 RIGHT: Performance & Utilities
-        local _, perfContent = CreateSectionCard(" Performance & Utilities", 2, Colors.Warning)
+        -- #2 RIGHT: Utilities
+        local _, perfContent = CreateSectionCard(" System Utilities", 2, Colors.Electric)
         CreateInfoText(perfContent, "AFK Protection Info",
-            "- Anti-AFK mencegah kick idle 20 menit & rejoin paksa 18 menit agar hub tetap aktif.\n" ..
-            "- Ultra Low Graphics bersifat satu arah (relog untuk normal kembali).",
+            "- Anti-AFK mencegah kick idle 20 menit & rejoin paksa 18 menit agar hub tetap aktif.",
             Colors.TextSecondary)
         CreateActionButton(perfContent, "Resync With Server", function()
             Logic.Resync()
         end, Colors.Electric)
-
-        if ctx.UltraLow then
-            CreateActionButton(perfContent, "Enable Ultra Low Graphics", function()
-                ctx.UltraLow.Apply()
-            end, Colors.Warning)
-        end
     end)
 
     return ctx

@@ -100,7 +100,7 @@ return function(ctx)
         {"team", "AFK Farm"}, {"equip", "AFK Farm"}, {"gear", "AFK Farm"}, {"pet", "AFK Farm"}, {"fuse", "AFK Farm"},
         {"tavern", "AFK Farm"}, {"claim", "AFK Farm"}, {"shop", "AFK Farm"}, {"token", "AFK Farm"},
         {"bag", "AFK Farm"}, {"egg", "AFK Farm"}, {"ramen", "AFK Farm"},
-        {"afk", "Settings"}, {"resync", "Settings"}, {"ultralow", "Settings"}, {"settings", "Settings"},
+        {"afk", "Settings"}, {"resync", "Settings"}, {"settings", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
